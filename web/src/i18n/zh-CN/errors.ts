@@ -68,6 +68,7 @@ export const errors = {
     terminal_unavailable: '这里用不了终端',
     confirmation_required: '这一步要你在电脑上确认（在 Loop Now 应用里按指纹或输开机密码）',
     terminal_limit: '同时开的终端已经到上限了，先关掉一个',
+    drawing_unreadable: '这张画的文件现在读不出来，已经原样留着，没有改动',
     background_task_not_found: '找不到这个后台任务',
     background_task_ended: '这个后台任务已经结束了',
     permission_request_answered: '这个请求已经有人回答了',

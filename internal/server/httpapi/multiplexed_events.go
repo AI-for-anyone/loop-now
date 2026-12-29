@@ -27,8 +27,8 @@ type muxStream struct {
 }
 
 // parseMuxStream reads a stream name: agent:<agentId>, overview, overview:platform, overview:project:<projectId>,
-// inbox, task:<taskId> or project-tasks:<projectId>. Whether the Agent, task or project exists is found out when the
-// stream is opened.
+// inbox, task:<taskId>, project-tasks:<projectId>, drawings or drawing:<drawingId>. Whether the Agent, task, project or
+// drawing exists is found out when the stream is opened.
 func (s *Server) parseMuxStream(name string) (muxStream, bool) {
 	id := func(prefix string) (uuid.UUID, bool) {
 		rest, ok := strings.CutPrefix(name, prefix)
@@ -83,6 +83,18 @@ func (s *Server) parseMuxStream(name string) (muxStream, bool) {
 		}
 		m.open = func(ctx context.Context, p auth.Principal, cursor string) (liveStream, error) {
 			return s.openTaskStream(ctx, p, nil, &pid, cursor)
+		}
+	case name == "drawings":
+		m.open = func(ctx context.Context, _ auth.Principal, cursor string) (liveStream, error) {
+			return s.openDrawingListStream(ctx, cursor)
+		}
+	case strings.HasPrefix(name, "drawing:"):
+		did, ok := id("drawing:")
+		if !ok {
+			return m, false
+		}
+		m.open = func(ctx context.Context, _ auth.Principal, cursor string) (liveStream, error) {
+			return s.openDrawingStream(ctx, did, cursor)
 		}
 	default:
 		return m, false

@@ -36,6 +36,10 @@ func ownPath(stream string) string {
 		return contracttest.InboxEventsPath
 	case strings.HasPrefix(stream, "task:"):
 		return "/tasks/{taskId}/events"
+	case stream == "drawings":
+		return "/drawings/events"
+	case strings.HasPrefix(stream, "drawing:"):
+		return "/drawings/{drawingId}/events"
 	default:
 		return "/projects/{projectId}/tasks/events"
 	}

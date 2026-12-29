@@ -2351,6 +2351,296 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/drawings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The drawings of every project, or of one
+         * @description A drawing is an Excalidraw file, `<name>.excalidraw`, directly in the folder `drawings` of a project's context
+         *     folder; the file's name is the drawing's name. A file that a person, an Agent or git puts there is a drawing too.
+         *     Last changed first, without the deleted ones; 404 when `projectId` names a project that does not exist or has been
+         *     deleted. To follow the list, open `GET /drawings/events`, which begins with it.
+         */
+        get: operations["listDrawings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drawings/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which drawings there are, in all projects, live (SSE)
+         * @description `text/event-stream`; snapshot and resume rules are the same as for `GET /agents/{agentId}/events`. In `GET /events`
+         *     this stream is `drawings`. `drawing.created` is also sent for a drawing that comes back (undeleted, or its file is
+         *     there again), `drawing.removed` also for one whose file is gone. While someone draws, `drawing.changed` is sent at
+         *     most once a second for that drawing, and always after its last change; what changed in it is in the drawing's own
+         *     stream, `GET /drawings/{drawingId}/events`.
+         */
+        get: operations["streamDrawingListEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{projectId}/drawings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a drawing, empty, as a copy or from an .excalidraw file
+         * @description When the name is taken, the new drawing gets it with a number: `Plan`, then `Plan 2`. Returns 422 when both
+         *     `copyOf` and `scene` are given, when the drawing to copy is not one of this project, and when `scene` is not a
+         *     drawing; 409 `drawing_unreadable` when the drawing to copy cannot be read; 413 above `Context.limits.drawing`.
+         */
+        post: operations["createDrawing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drawings/{drawingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A drawing with everything in it, except the pictures' bytes
+         * @description Returns 404 for a deleted drawing and for one whose file is gone, 409 `drawing_unreadable` when its file cannot be
+         *     read as a drawing now, and 413 when a file put there from outside is above `Context.limits.drawing`.
+         */
+        get: operations["getDrawing"];
+        put?: never;
+        post?: never;
+        /** Delete a drawing; it can be brought back for 30 days */
+        delete: operations["deleteDrawing"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a drawing, and its file with it
+         * @description Its id, and so its address, stays. Returns 409 `name_conflict` when another drawing of the project has the name.
+         */
+        patch: operations["renameDrawing"];
+        trace?: never;
+    };
+    "/drawings/{drawingId}/undelete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring a deleted drawing back
+         * @description Within 30 days, with its id and its old versions; one whose file was removed from outside comes back the same way,
+         *     with what it held last. When its name is taken by now it gets a number. A drawing that is not deleted is returned
+         *     as it is.
+         */
+        post: operations["undeleteDrawing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drawings/{drawingId}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save what changed in a drawing
+         * @description Send only what changed. It is merged element by element (see `DrawingElement`), so several windows, Agents and the
+         *     file can change a drawing at the same time.
+         *
+         *     The answer comes only after the change is saved: it is still there when the server is killed right after it. Without
+         *     an answer, or after an error other than 404, 413 and 422, send it again; sending a change twice does no harm. All
+         *     windows get the change on `GET /drawings/{drawingId}/events`, the sending one too, with its `clientId`; which
+         *     `revision` a window has follows from that stream, not from this answer.
+         *
+         *     Returns 409 `drawing_unreadable` while the file cannot be read as a drawing (it is not overwritten), and 413 when the
+         *     drawing would be above `Context.limits.drawing`.
+         */
+        post: operations["changeDrawing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drawings/{drawingId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What happens to one drawing, live (SSE)
+         * @description `text/event-stream`; snapshot and resume rules are the same as for `GET /agents/{agentId}/events`. In `GET /events`
+         *     this stream is `drawing:<drawingId>`.
+         *
+         *     The snapshot has the drawing and its `revision`, not its content. A window opens the stream first and then asks for
+         *     the content with `GET /drawings/{drawingId}`; from then on it compares each `revision` with the one it has:
+         *     - not higher: it has this change already;
+         *     - one higher: it merges the change, except its own (`clientId`), and has this revision now;
+         *     - higher than that, or a change without `elements`, or a snapshot with another revision: it asks for the content
+         *       again and merges it.
+         *
+         *     `drawing.changed` is about the drawing itself: its name, or whether its file can be read. The stream stays open when the
+         *     drawing is removed; when it comes back, another snapshot is sent.
+         */
+        get: operations["streamDrawingEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drawings/{drawingId}/files/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+                /** @description The picture's id, as the element that shows it has it in `fileId`; the editor makes it from the picture's bytes */
+                fileId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * A picture of a drawing
+         * @description The picture's bytes with its own type. It may come from an Agent or from another site, and an SVG can hold scripts, so it
+         *     is served such that nothing in it runs and nothing is loaded from elsewhere, also when its address is opened in a tab.
+         */
+        get: operations["getDrawingFile"];
+        /**
+         * Give a drawing a picture
+         * @description The bytes, with the picture's type as `Content-Type`: `image/png`, `image/jpeg`, `image/svg+xml`, `image/gif`,
+         *     `image/webp`, `image/bmp`, `image/x-icon`, `image/avif` or `image/jfif` (those the editor takes); another type returns
+         *     422. Send a picture before the change with the element that shows it: the other windows ask for it when they get that
+         *     element, and no event is sent for the picture. It is saved when the answer comes, as in `changes`; sending it
+         *     again does no harm. A picture that no element shows is dropped after 24 hours. Returns 413 above `Context.limits.drawing`.
+         */
+        put: operations["putDrawingFile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drawings/{drawingId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The old versions of a drawing
+         * @description Newest first, at most 50; the drawing as it is now is not among them. While someone draws one is kept at most every
+         *     five minutes, and always one when somebody else goes on with the drawing.
+         */
+        get: operations["listDrawingVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drawings/{drawingId}/versions/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+                /** @description An old version, by the id `GET /drawings/{drawingId}/versions` gives it */
+                versionId: components["parameters"]["DrawingVersionId"];
+            };
+            cookie?: never;
+        };
+        /** An old version of a drawing, as an .excalidraw file with its pictures */
+        get: operations["getDrawingVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drawings/{drawingId}/versions/{versionId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+                /** @description An old version, by the id `GET /drawings/{drawingId}/versions` gives it */
+                versionId: components["parameters"]["DrawingVersionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go back to an old version of a drawing
+         * @description What the drawing holds now is kept as an old version first. Going back is a change like any other: every window gets
+         *     it on `GET /drawings/{drawingId}/events`, the asking one too, with `restoredVersionId`. Returns 409
+         *     `drawing_unreadable` while the file cannot be read as a drawing.
+         */
+        post: operations["restoreDrawingVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{projectId}/local-directories/raw/{path}": {
         parameters: {
             query?: never;
@@ -4118,7 +4408,7 @@ export interface paths {
         };
         /**
          * Several event streams over one connection (SSE)
-         * @description `text/event-stream` carrying any set of the five event streams, so one connection serves every view of a
+         * @description `text/event-stream` carrying any set of the seven event streams, so one connection serves every view of a
          *     browser (a browser keeps at most six connections to one address). Each stream behaves exactly as its own
          *     endpoint: the same access rules, the same snapshot and resume rules, the same events and data, in the same
          *     order within the stream. Streams are named in `stream`:
@@ -4129,6 +4419,8 @@ export interface paths {
          *     - `inbox`: GET /inbox/events
          *     - `task:<taskId>`: GET /tasks/{taskId}/events
          *     - `project-tasks:<projectId>`: GET /projects/{projectId}/tasks/events
+         *     - `drawings`: GET /drawings/events
+         *     - `drawing:<drawingId>`: GET /drawings/{drawingId}/events
          *
          *     Every event of a stream comes as an `event` whose data is a MultiplexedEvent: the stream's name, the event's own
          *     id in that stream, its event name and its data (the schema the stream's own endpoint lists for that name in
@@ -4144,7 +4436,7 @@ export interface paths {
          *     repeated; new ones start with their snapshot. Removing a stream's pair from the cursor makes it start with a
          *     fresh snapshot.
          *
-         *     A stream that cannot be opened (its Agent, task or project does not exist, its scope is invalid, the task
+         *     A stream that cannot be opened (its Agent, task, project or drawing does not exist, its scope is invalid, the task
          *     service is not running) or cannot be read any more ends with a `stream.error` naming it; the other streams go
          *     on. Keep-alives are comment lines.
          */
@@ -5432,10 +5724,10 @@ export interface components {
             };
         };
         /**
-         * @description - not_found: the resource does not exist (404) - validation_failed: validation failed (422) - precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version), or what an approved manage card showed changed before it was made (412) - payload_too_large: exceeds the size limit (413) - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409) - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails) - agent_not_idle: an operation that needs the Agent to be idle (deleting an Agent, deleting a project, reopening the session, the platform commands /new /reload /compact /resume, exporting the session) was rejected because it is busy (409) - session_missing: the Agent's session is missing, and reopening the session must be confirmed first (409) - session_none: there is no Pi session yet to compact or export (409) - console_command_failed: the platform command ran but could not finish (409) - template_deleted: the source template has been deleted and cannot be copied again (409) - name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of a built-in Skill (`loopctl`, `loop-now-manager`), or a duplicate external identity name - path_conflict: folder source subdirectories duplicate or contain each other (409) - forbidden_origin: the Origin is not on the allowlist (403) - invalid_host: the Host is not on the allowlist (403) - unauthenticated: the token is missing, invalid, expired or revoked, or its identity has been deleted (401) - forbidden: the identity is valid but not allowed to do this (403) - sleep_conflict: the run is stale, the action content conflicts, the node has already been submitted, or a different active sleep already exists (409) - run_not_queued: the queued item to promote to an interrupt, withdraw or cancel is no longer in the queue: its run has been picked up, started or finished, or the message has been read or cancelled (409) - run_not_active: when stopping a reply, this run has already ended (409) - background_task_not_found: the Agent has no background task with this id (404) - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails) - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails) - approval_denied: the person rejected what an Agent asked to change in projects or Agents (a manage permission request); nothing was changed (403; the message carries the reason they typed) - approval_timeout: no one answered what an Agent asked to change before the wait ended (the call ended, or 9 minutes passed); nothing was changed (409) - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409) - action_conflict: the same actionId was used for an action with different content (409) - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422) - plugin_confirmation_required: installing or updating a plugin from an unofficial source must be confirmed (409) - plugin_version_conflict: the same plugin is already installed with the same version number but different content (409) - plugin_not_enabled: the plugin is not enabled in the project, or is disabled globally (409) - plugin_blocked: a blocking Hook of a plugin stopped this operation; message carries the plugin id and the reason (409) - plugin_failed: the plugin reported an error while handling the request; message carries the reason the plugin gave (502) - plugin_timeout: the plugin did not respond in time (504) - text_generation_unavailable: no runtime that writes with AI is ready on this computer; the message says how to set one up (409) - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502) - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409) - path_picker_busy: a dialog to choose a path is already open (409) - browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409) - browser_stop_unconfirmed: Stop all (POST /browser/stop) closed the tabs, or asked to, but the browser extension did not say which Agent tabs it has left (an error, no answer in time, a disconnect first, or no list in time from an extension older than 0.3.1); the message says why (502) - remote_access_off: a pairing code needs the remote door to be listening (409) - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403) - rate_limited: too many attempts; try again in a minute (429) - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409) - relay_signed_out: this needs a signed-in Loop Now account (409) - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502) - terminal_unavailable: this console may not use the terminal now: the switch is off, this server cannot run terminals, or this device may not use them (403, details is TerminalUnavailableDetails) - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403) - terminal_limit: the most terminals that may run at once (8) are running (409) - internal_error: internal server error (500)
+         * @description - not_found: the resource does not exist (404) - validation_failed: validation failed (422) - precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version), or what an approved manage card showed changed before it was made (412) - payload_too_large: exceeds the size limit (413) - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409) - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails) - agent_not_idle: an operation that needs the Agent to be idle (deleting an Agent, deleting a project, reopening the session, the platform commands /new /reload /compact /resume, exporting the session) was rejected because it is busy (409) - session_missing: the Agent's session is missing, and reopening the session must be confirmed first (409) - session_none: there is no Pi session yet to compact or export (409) - console_command_failed: the platform command ran but could not finish (409) - template_deleted: the source template has been deleted and cannot be copied again (409) - name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of a built-in Skill (`loopctl`, `loop-now-manager`), a duplicate external identity name, or the name of another drawing of the project - path_conflict: folder source subdirectories duplicate or contain each other (409) - forbidden_origin: the Origin is not on the allowlist (403) - invalid_host: the Host is not on the allowlist (403) - unauthenticated: the token is missing, invalid, expired or revoked, or its identity has been deleted (401) - forbidden: the identity is valid but not allowed to do this (403) - sleep_conflict: the run is stale, the action content conflicts, the node has already been submitted, or a different active sleep already exists (409) - run_not_queued: the queued item to promote to an interrupt, withdraw or cancel is no longer in the queue: its run has been picked up, started or finished, or the message has been read or cancelled (409) - run_not_active: when stopping a reply, this run has already ended (409) - background_task_not_found: the Agent has no background task with this id (404) - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails) - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails) - approval_denied: the person rejected what an Agent asked to change in projects or Agents (a manage permission request); nothing was changed (403; the message carries the reason they typed) - approval_timeout: no one answered what an Agent asked to change before the wait ended (the call ended, or 9 minutes passed); nothing was changed (409) - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409) - action_conflict: the same actionId was used for an action with different content (409) - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422) - plugin_confirmation_required: installing or updating a plugin from an unofficial source must be confirmed (409) - plugin_version_conflict: the same plugin is already installed with the same version number but different content (409) - plugin_not_enabled: the plugin is not enabled in the project, or is disabled globally (409) - plugin_blocked: a blocking Hook of a plugin stopped this operation; message carries the plugin id and the reason (409) - plugin_failed: the plugin reported an error while handling the request; message carries the reason the plugin gave (502) - plugin_timeout: the plugin did not respond in time (504) - text_generation_unavailable: no runtime that writes with AI is ready on this computer; the message says how to set one up (409) - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502) - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409) - path_picker_busy: a dialog to choose a path is already open (409) - browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409) - browser_stop_unconfirmed: Stop all (POST /browser/stop) closed the tabs, or asked to, but the browser extension did not say which Agent tabs it has left (an error, no answer in time, a disconnect first, or no list in time from an extension older than 0.3.1); the message says why (502) - remote_access_off: a pairing code needs the remote door to be listening (409) - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403) - rate_limited: too many attempts; try again in a minute (429) - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409) - relay_signed_out: this needs a signed-in Loop Now account (409) - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502) - terminal_unavailable: this console may not use the terminal now: the switch is off, this server cannot run terminals, or this device may not use them (403, details is TerminalUnavailableDetails) - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403) - terminal_limit: the most terminals that may run at once (8) are running (409) - drawing_unreadable: the file of the drawing cannot be read as a drawing now (it is something else, or only half written); it was left as it is (409) - internal_error: internal server error (500)
          * @enum {string}
          */
-        ErrorCode: "verification_in_progress" | "verification_operation_conflict" | "verification_unsupported" | "already_answered" | "question_expired" | "question_closed" | "not_found" | "validation_failed" | "precondition_failed" | "payload_too_large" | "agent_busy" | "agent_not_idle" | "session_missing" | "session_none" | "console_command_failed" | "template_deleted" | "name_conflict" | "path_conflict" | "forbidden_origin" | "invalid_host" | "unauthenticated" | "forbidden" | "internal_error" | "sleep_conflict" | "task_conflict" | "run_not_queued" | "run_not_active" | "action_conflict" | "task_not_idle" | "credential_selection_required" | "cli_auth_in_progress" | "credential_selection_mode_conflict" | "credential_account_deleted" | "credential_scope_mismatch" | "project_credential_required" | "import_operation_conflict" | "import_in_progress" | "import_scan_expired" | "import_source_conflict" | "import_provenance_key_changed" | "import_duplicate_source" | "import_source_changed" | "plugin_source_failed" | "plugin_confirmation_required" | "plugin_version_conflict" | "plugin_not_enabled" | "plugin_blocked" | "plugin_failed" | "plugin_timeout" | "runtime_in_use" | "text_generation_unavailable" | "text_generation_failed" | "path_picker_unavailable" | "path_picker_busy" | "browser_not_connected" | "browser_stop_unconfirmed" | "remote_access_off" | "pairing_code_invalid" | "rate_limited" | "relay_signed_in" | "relay_signed_out" | "relay_failed" | "terminal_unavailable" | "confirmation_required" | "terminal_limit" | "background_task_not_found" | "background_task_ended" | "permission_request_answered" | "task_workspace_not_kept" | "approval_denied" | "approval_timeout";
+        ErrorCode: "verification_in_progress" | "verification_operation_conflict" | "verification_unsupported" | "already_answered" | "question_expired" | "question_closed" | "not_found" | "validation_failed" | "precondition_failed" | "payload_too_large" | "agent_busy" | "agent_not_idle" | "session_missing" | "session_none" | "console_command_failed" | "template_deleted" | "name_conflict" | "path_conflict" | "forbidden_origin" | "invalid_host" | "unauthenticated" | "forbidden" | "internal_error" | "sleep_conflict" | "task_conflict" | "run_not_queued" | "run_not_active" | "action_conflict" | "task_not_idle" | "credential_selection_required" | "cli_auth_in_progress" | "credential_selection_mode_conflict" | "credential_account_deleted" | "credential_scope_mismatch" | "project_credential_required" | "import_operation_conflict" | "import_in_progress" | "import_scan_expired" | "import_source_conflict" | "import_provenance_key_changed" | "import_duplicate_source" | "import_source_changed" | "plugin_source_failed" | "plugin_confirmation_required" | "plugin_version_conflict" | "plugin_not_enabled" | "plugin_blocked" | "plugin_failed" | "plugin_timeout" | "runtime_in_use" | "text_generation_unavailable" | "text_generation_failed" | "path_picker_unavailable" | "path_picker_busy" | "browser_not_connected" | "browser_stop_unconfirmed" | "remote_access_off" | "pairing_code_invalid" | "rate_limited" | "relay_signed_in" | "relay_signed_out" | "relay_failed" | "terminal_unavailable" | "confirmation_required" | "terminal_limit" | "drawing_unreadable" | "background_task_not_found" | "background_task_ended" | "permission_request_answered" | "task_workspace_not_kept" | "approval_denied" | "approval_timeout";
         /**
          * @description - credential_unavailable: the credential is unavailable (it must be entered again, or it has become invalid)
          *     - cli_install_failed: installing the CLI failed
@@ -5532,6 +5824,21 @@ export interface components {
             maxMessageImageBytes?: number;
             /** Format: int64 */
             maxMessageImagePixels?: number;
+            /** @description Limits of one drawing; above them a request returns 413 */
+            drawing: {
+                /**
+                 * Format: int64
+                 * @description Byte limit for its file, the pictures included
+                 */
+                maxBytes: number;
+                /**
+                 * Format: int64
+                 * @description Byte limit for one picture (the editor's own limit)
+                 */
+                maxFileBytes: number;
+                /** @description Maximum number of elements, without the deleted ones */
+                maxElements: number;
+            };
         };
         /** @description For an external identity the structure and status code rules are the same, but `database` has only `ok`, without the raw error text or WAL details */
         Health: {
@@ -9435,6 +9742,217 @@ export interface components {
             byAgent: components["schemas"]["InboxPendingAgentCount"][];
             byTask: components["schemas"]["InboxPendingTaskCount"][];
         };
+        /** @description Who changed a drawing */
+        DrawingActor: {
+            /**
+             * @description person, someone in the console; agent, an Agent with its drawing tools; file, the file was changed from outside (an Agent's other tools, git, another program)
+             * @enum {string}
+             */
+            kind: "person" | "agent" | "file";
+            /**
+             * Format: uuid
+             * @description The Agent when kind is agent
+             */
+            agentId: string | null;
+            /** @description The Agent's name when kind is agent, also after the Agent was deleted */
+            agentName: string | null;
+        };
+        Drawing: {
+            /**
+             * Format: uuid
+             * @description Stays the same when the drawing is renamed; its page in the console is `/drawings/<id>`
+             */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /** @description The file's name without `.excalidraw`; one that came from outside need not follow the rules of `DrawingName` */
+            name: string;
+            /** @description The file within the project context folder, such as `drawings/Plan.excalidraw` */
+            path: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When its content was last changed; a new name does not count
+             */
+            updatedAt: string;
+            /** @description Who changed its content last, or made it */
+            updatedBy: components["schemas"]["DrawingActor"];
+            /** @description Without the deleted elements; 0 when it is not readable */
+            elementCount: number;
+            /**
+             * @description False while its file cannot be opened: it is not a drawing, only half written, or above `Context.limits.drawing`.
+             *     Such a file is never written. It can be renamed and deleted, which moves it as it is.
+             */
+            readable: boolean;
+        };
+        DrawingList: {
+            /** @description Last changed first */
+            drawings: components["schemas"]["Drawing"][];
+        };
+        /**
+         * @description 1 to 80 characters after the spaces around it are cut off; no control characters, none of `/ \ : * ? " < > |`, no dot at
+         *     the start, and none of the names Windows reserves (such as `CON`). No two drawings of a project have the same name,
+         *     upper and lower case being the same.
+         */
+        DrawingName: string;
+        DrawingInput: {
+            /** @description Without it a copy gets the name of what it copies and any other drawing `Untitled` (the console sends its own word for that); a taken name gets a number */
+            name?: components["schemas"]["DrawingName"];
+            /**
+             * Format: uuid
+             * @description The drawing of the same project to copy, with its pictures and without its old versions
+             */
+            copyOf?: string;
+            /** @description The content of the new drawing, for example of an .excalidraw file someone drops on the console */
+            scene?: components["schemas"]["DrawingFile"];
+        };
+        DrawingRename: {
+            name: components["schemas"]["DrawingName"];
+        };
+        /**
+         * @description An element as Excalidraw's editor has it. Loop Now looks at the fields named here only and keeps all the others as they
+         *     are. Of two states of an element the one with the higher `version` wins, and with the same `version` the one with the
+         *     lower `versionNonce`; this is the editor's own rule, so everyone who merges ends with the same drawing.
+         */
+        DrawingElement: {
+            id: string;
+            type: string;
+            version: number;
+            /** @description Counts as 0 when missing */
+            versionNonce?: number;
+            /** @description Its place from back to front: lower comes first, compared byte by byte */
+            index?: string | null;
+            isDeleted?: boolean;
+            /** @description When it was last changed, in milliseconds since 1970 */
+            updated?: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description The editor's settings that belong to the drawing and not to who looks at it; one that was never set is missing */
+        DrawingAppState: {
+            viewBackgroundColor?: string;
+            gridSize?: number | null;
+            gridStep?: number;
+            gridModeEnabled?: boolean;
+            lockedMultiSelections?: {
+                [key: string]: boolean;
+            };
+        };
+        /**
+         * @description What an .excalidraw file holds, its pictures included. Only `elements` has to be there; what is not a usable element, setting
+         *     or picture is left out.
+         */
+        DrawingFile: {
+            /** @description `excalidraw` */
+            type?: string;
+            /** @description The version of the file format */
+            version?: number;
+            elements: {
+                [key: string]: unknown;
+            }[];
+            appState?: {
+                [key: string]: unknown;
+            };
+            /** @description The pictures by id, each with at least `mimeType` and `dataURL` */
+            files?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        DrawingContent: {
+            drawing: components["schemas"]["Drawing"];
+            /**
+             * Format: int64
+             * @description Counts the changes of the content, one up for each, whoever made it. It never goes back, not even when the server is restarted
+             */
+            revision: number;
+            /** @description From back to front, without the deleted ones */
+            elements: components["schemas"]["DrawingElement"][];
+            /** @description Those deleted in the last 24 hours, so that a window which still has one does not bring it back */
+            deletedElements: components["schemas"]["DrawingElement"][];
+            appState: components["schemas"]["DrawingAppState"];
+            /** @description The pictures it has: GET /drawings/{drawingId}/files/{fileId} */
+            fileIds: string[];
+        };
+        DrawingChanges: {
+            /** @description The window that sends it, by a random name it gave itself; comes back in `content.changed` */
+            clientId: string;
+            /** @description The changed elements, each whole; a deleted one with `isDeleted` true */
+            elements?: components["schemas"]["DrawingElement"][];
+            /** @description The changed settings; the others stay */
+            appState?: components["schemas"]["DrawingAppState"];
+        };
+        DrawingRevision: {
+            /**
+             * Format: int64
+             * @description The drawing's after the change; unchanged when the change brought nothing new
+             */
+            revision: number;
+        };
+        /** @description An old version of a drawing, as somebody left it */
+        DrawingVersion: {
+            id: string;
+            /**
+             * Format: date-time
+             * @description When this content was last changed
+             */
+            updatedAt: string;
+            /** @description Who changed it last */
+            updatedBy: components["schemas"]["DrawingActor"];
+            elementCount: number;
+        };
+        DrawingVersionList: {
+            /** @description Newest first */
+            versions: components["schemas"]["DrawingVersion"][];
+        };
+        SseDrawingListSnapshot: {
+            /** @description The drawings of all projects, last changed first */
+            drawings: components["schemas"]["Drawing"][];
+        };
+        /** @description A drawing is there now, a new one or one that came back */
+        SseDrawingCreated: {
+            drawing: components["schemas"]["Drawing"];
+        };
+        /** @description The drawing as it is now */
+        SseDrawingChanged: {
+            drawing: components["schemas"]["Drawing"];
+        };
+        /** @description The drawing was deleted, or its file or its project is gone */
+        SseDrawingRemoved: {
+            /** Format: uuid */
+            drawingId: string;
+            /** Format: uuid */
+            projectId: string;
+        };
+        SseDrawingSnapshot: {
+            drawing: components["schemas"]["Drawing"];
+            /**
+             * Format: int64
+             * @description The revision of its content, see `DrawingContent`
+             */
+            revision: number;
+        };
+        /** @description One change of a drawing's content */
+        SseDrawingContentChanged: {
+            /**
+             * Format: int64
+             * @description The drawing's after this change
+             */
+            revision: number;
+            /** @description The window that sent it (`DrawingChanges`); null when no window did */
+            clientId: string | null;
+            by: components["schemas"]["DrawingActor"];
+            /** @description The old version someone went back to, when that was the change */
+            restoredVersionId: string | null;
+            /** @description The changed elements, each whole, a deleted one with `isDeleted` true; null when they are more than 1 MiB: ask for the content again */
+            elements: components["schemas"]["DrawingElement"][] | null;
+            /** @description All settings of the drawing after the change; null when it changed none */
+            appState: components["schemas"]["DrawingAppState"] | null;
+        };
         /** @description One event of a stream carried by GET /events */
         MultiplexedEvent: {
             /** @description The stream's name, as requested */
@@ -12053,7 +12571,7 @@ export interface components {
          *     project, otherwise no details), `session_missing`, `template_deleted`, `name_conflict`, `path_conflict`,
          *     `runtime_in_use` (details is RuntimeInUseDetails), `text_generation_unavailable`, `path_picker_unavailable`,
          *     `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`, `browser_not_connected`,
-         *     `terminal_limit`.
+         *     `terminal_limit`, `drawing_unreadable`.
          */
         Conflict: {
             headers: {
@@ -12171,6 +12689,9 @@ export interface components {
         AgentSkillId: string;
         DeviceId: string;
         TerminalId: string;
+        DrawingId: string;
+        /** @description An old version, by the id `GET /drawings/{drawingId}/versions` gives it */
+        DrawingVersionId: string;
         PairingId: string;
         ProviderId: string;
         CliName: components["schemas"]["CliName"];
@@ -12197,6 +12718,8 @@ export interface components {
         RawFileNoSniff: "nosniff";
         /** @description Links and requests from the page do not tell other sites the address of the file */
         RawFileNoReferrer: "no-referrer";
+        /** @description Runs no script of the picture and lets it load nothing but what is inside it, with an origin of its own */
+        DrawingFilePolicy: "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox";
     };
     pathItems: never;
 }
@@ -16370,6 +16893,424 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
+        };
+    };
+    listDrawings: {
+        parameters: {
+            query?: {
+                /** @description Only the drawings of this project */
+                projectId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The drawings */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrawingList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    streamDrawingListEvents: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Last-Event-ID"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event stream */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createDrawing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DrawingInput"];
+            };
+        };
+        responses: {
+            /** @description The new drawing */
+            201: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Drawing"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getDrawing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The drawing and its content */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrawingContent"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+        };
+    };
+    deleteDrawing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    renameDrawing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DrawingRename"];
+            };
+        };
+        responses: {
+            /** @description The renamed drawing */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Drawing"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    undeleteDrawing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The drawing */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Drawing"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    changeDrawing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DrawingChanges"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrawingRevision"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    streamDrawingEvents: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Last-Event-ID"?: string;
+            };
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event stream */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getDrawingFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+                /** @description The picture's id, as the element that shows it has it in `fileId`; the editor makes it from the picture's bytes */
+                fileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["DrawingFilePolicy"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    putDrawingFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+                /** @description The picture's id, as the element that shows it has it in `fileId`; the editor makes it from the picture's bytes */
+                fileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/*": string;
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    listDrawingVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The old versions */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrawingVersionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getDrawingVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+                /** @description An old version, by the id `GET /drawings/{drawingId}/versions` gives it */
+                versionId: components["parameters"]["DrawingVersionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The old version */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrawingFile"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restoreDrawingVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+                /** @description An old version, by the id `GET /drawings/{drawingId}/versions` gives it */
+                versionId: components["parameters"]["DrawingVersionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done and saved */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrawingRevision"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getProjectLocalDirectoryRawFile: {

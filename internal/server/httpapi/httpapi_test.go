@@ -28,6 +28,7 @@ import (
 	"loop-now/internal/server/contracttest"
 	"loop-now/internal/server/conversation"
 	"loop-now/internal/server/coord"
+	"loop-now/internal/server/drawings"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/folders"
 	"loop-now/internal/server/httpapi"
@@ -217,7 +218,8 @@ func newEnv(t *testing.T) *env {
 		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X", Input: []string{"text"}}}},
 	})
 	limits := apitypes.Limits{MaxMessageImages: 4, MaxMessageImageBytes: 5 << 20, MaxMessageImagePixels: 20_000_000, MaxUploadFile: 1 << 20, MaxFolderUpload: 1 << 20, MaxMessage: 1 << 16, MaxInboxMessage: 1 << 16, MaxSkillArchive: 1 << 20, MaxSkillEntries: 50, MaxCredential: 4096,
-		TextEdit: apitypes.TextEdit{MaxBytes: 1024, Extensions: []string{".md", ".txt"}}}
+		TextEdit: apitypes.TextEdit{MaxBytes: 1024, Extensions: []string{".md", ".txt"}},
+		Drawing:  apitypes.DrawingLimits{MaxBytes: drawings.MaxBytes, MaxFileBytes: drawings.MaxFileBytes, MaxElements: drawings.MaxElements}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ex := &quickExec{running: map[uuid.UUID]chan struct{}{}, store: st}
 	cfg := &agentconfig.Service{Store: st, Models: models, Templates: tmpls, Releaser: ex, OrgID: dc.Organization.ID,
@@ -241,6 +243,7 @@ func newEnv(t *testing.T) *env {
 			PageDefault: 20, PageMax: 100, DefaultOrgID: dc.Organization.ID}},
 		Folders:   folders.New(st, nil, folders.Options{WorkRoot: t.TempDir(), ContextDir: t.TempDir(), MaxUpload: limits.MaxFolderUpload, GitBin: "git", CloneTimeout: time.Minute}, log),
 		LocalMode: &localmode.Service{Store: st},
+		Drawings:  &drawings.Service{Store: st},
 	}
 	api.Plugins = &plugins.Service{Store: st, Root: filepath.Join(t.TempDir(), "plugins"), GitBin: "git", PlatformVersion: "dev", Log: log}
 	if err := api.Plugins.Init(); err != nil {

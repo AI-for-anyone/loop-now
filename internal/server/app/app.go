@@ -42,6 +42,7 @@ import (
 	"loop-now/internal/server/coord"
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/devices"
+	"loop-now/internal/server/drawings"
 	"loop-now/internal/server/executor/local"
 	"loop-now/internal/server/folders"
 	"loop-now/internal/server/httpapi"
@@ -572,7 +573,8 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 			AllowedHosts: cfg.AllowedHosts, ConsoleOrigins: cfg.ConsoleOrigins, Console: webui.Handler(console), SSEKeepalive: cfg.SSEKeepalive, TaskEventPoll: cfg.TaskEventPoll, Defaults: defaults,
 			Limits: apitypes.Limits{MaxMessageImages: cfg.MaxMessageImages, MaxMessageImageBytes: cfg.MaxMessageImageBytes, MaxMessageImagePixels: cfg.MaxMessageImagePixels, MaxUploadFile: cfg.MaxUploadFile, MaxFolderUpload: maxFolderUpload, MaxMessage: cfg.MaxMessage, MaxInboxMessage: cfg.MaxInboxMessage, MaxSkillArchive: cfg.MaxSkillArchive,
 				MaxSkillEntries: cfg.MaxSkillEntries, MaxCredential: cfg.MaxCredential,
-				TextEdit: apitypes.TextEdit{MaxBytes: cfg.TextEditMax, Extensions: cfg.TextEditExtensions}},
+				TextEdit: apitypes.TextEdit{MaxBytes: cfg.TextEditMax, Extensions: cfg.TextEditExtensions},
+				Drawing:  apitypes.DrawingLimits{MaxBytes: drawings.MaxBytes, MaxFileBytes: drawings.MaxFileBytes, MaxElements: drawings.MaxElements}},
 		},
 		Config: a.Config, Conv: a.Conv, Models: models, Templates: templates, Installer: installer, Store: a.Store, Coord: a.Coord,
 		Tasks: a.Tasks, Records: &runrecord.Service{Store: a.Store}, Inbox: inboxSvc, Folders: a.Folders, LocalMode: a.LocalMode, Log: log,
@@ -594,6 +596,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	// own); it works on macOS in a logged-in desktop session.
 	a.API.PathPicker = &pathpicker.Picker{Log: log}
 	a.API.Browser = a.Browser
+	a.API.Drawings = &drawings.Service{Store: a.Store}
 	// Importing conversations reads only Claude Code's and Codex's conversation records on this computer.
 	a.API.ConvImport = &convimport.Service{Store: a.Store, ClaudeProjects: a.Executor.ClaudeProjectsDir, CodexHome: a.Executor.CodexHome,
 		Models: models, WorkRoot: res.WorkRoot, OrgID: defaults.Organization.ID, AgentCreated: a.Conv.EmitAgentStatus, DefaultMode: a.Store.PermissionDefaultMode,

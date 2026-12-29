@@ -77,6 +77,9 @@ func TestRemoteDoorOnRealServer(t *testing.T) {
 	if code, b, _ := send("GET", "/api/v1/context", cookie, nil); code != 200 || !strings.Contains(string(b), `"door":"remote"`) {
 		t.Fatalf("paired: %d %s", code, b)
 	}
+	if code, b, _ := send("GET", "/api/v1/drawings", cookie, nil); code != 200 || strings.TrimSpace(string(b)) != `{"drawings":[]}` {
+		t.Fatalf("a paired device sees the drawings: %d %s", code, b)
+	}
 	s.stop()
 	if _, err := http.Get(base + "/"); err == nil {
 		t.Fatal("the remote door closes with the server")

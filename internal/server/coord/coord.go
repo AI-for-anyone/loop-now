@@ -444,3 +444,8 @@ func (c *Coord) SubscribeInterrupts(ctx context.Context, agentID string) (<-chan
 // TaskStream/ProjectTaskStream use their own namespace and are not mixed with regular Agent events.
 func TaskStream(id string) string        { return "task/" + id }
 func ProjectTaskStream(id string) string { return "project/" + id + "/tasks" }
+
+// DrawingListStream is the event stream of which drawings there are, DrawingStream(id) the one of a single drawing.
+const DrawingListStream = "drawings"
+
+func DrawingStream(id string) string { return "drawing/" + id }

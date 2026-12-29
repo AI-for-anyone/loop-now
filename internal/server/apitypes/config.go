@@ -58,17 +58,25 @@ type PathPick struct {
 
 // Limits mirrors the Limits schema.
 type Limits struct {
-	MaxMessageImages      int      `json:"maxMessageImages"`
-	MaxMessageImageBytes  int64    `json:"maxMessageImageBytes"`
-	MaxMessageImagePixels int64    `json:"maxMessageImagePixels"`
-	MaxUploadFile         int64    `json:"maxUploadFile"`
-	MaxFolderUpload       int64    `json:"maxFolderUpload"`
-	MaxMessage            int64    `json:"maxMessage"`
-	MaxInboxMessage       int64    `json:"maxInboxMessage"`
-	MaxSkillArchive       int64    `json:"maxSkillArchive"`
-	MaxSkillEntries       int      `json:"maxSkillEntries"`
-	MaxCredential         int64    `json:"maxCredential"`
-	TextEdit              TextEdit `json:"textEdit"`
+	MaxMessageImages      int           `json:"maxMessageImages"`
+	MaxMessageImageBytes  int64         `json:"maxMessageImageBytes"`
+	MaxMessageImagePixels int64         `json:"maxMessageImagePixels"`
+	MaxUploadFile         int64         `json:"maxUploadFile"`
+	MaxFolderUpload       int64         `json:"maxFolderUpload"`
+	MaxMessage            int64         `json:"maxMessage"`
+	MaxInboxMessage       int64         `json:"maxInboxMessage"`
+	MaxSkillArchive       int64         `json:"maxSkillArchive"`
+	MaxSkillEntries       int           `json:"maxSkillEntries"`
+	MaxCredential         int64         `json:"maxCredential"`
+	TextEdit              TextEdit      `json:"textEdit"`
+	Drawing               DrawingLimits `json:"drawing"`
+}
+
+// DrawingLimits is Limits.drawing.
+type DrawingLimits struct {
+	MaxBytes     int64 `json:"maxBytes"`
+	MaxFileBytes int64 `json:"maxFileBytes"`
+	MaxElements  int   `json:"maxElements"`
 }
 
 // TextEdit is Limits.textEdit.
