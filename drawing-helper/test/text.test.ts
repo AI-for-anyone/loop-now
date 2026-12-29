@@ -34,7 +34,7 @@ describe('characters no font here has', () => {
   })
 
   it('are not in the answer when there are none: arrows, signs and marks are drawn', async () => {
-    const { missing } = await write(['第一步 → 第二步', '← ↑ ↓ ↔ ⇒ ⟶', '✓ ✔ ✗ ✘ ✅ ❌ ☑ ☐', '≤ ≥ ≠ ≈ ∞ ∑ √ ∈', '┌─┬─┐│└', '★ ● ■ ▲ ① ⚠️ ⚙️', 'x² H₂O ½ ™ €', 'a\u00a0b\u200bc'])
+    const { missing } = await write(['第一步 → 第二步', '← ↑ ↓ ↔ ⇒ ⟶', '✓ ✔ ✗ ✘ ✅ ❌ ☑ ☐', '≤ ≥ ≠ ≈ ∞ ∑ √ ∈', '┌─┬─┐│└', '★ ● ■ ▲ ① ⚠️ ⚙️', 'x² H₂O ½ ™ €', 'a\u00a0b\u200bc']) // check-english: zh (an arrow between Chinese words)
     assert.equal(missing, undefined)
   })
 

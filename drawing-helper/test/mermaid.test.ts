@@ -52,7 +52,7 @@ describe('mermaid', () => {
   })
 
   it('says of a kind that would only be a picture which kinds work, and what else to do', async () => {
-    for (const definition of ['pie title 占用\n "a" : 40\n "b" : 60', 'mindmap\n root((画板))\n  看\n  画', 'gitGraph\n commit\n branch a\n commit', 'journey\n title a\n section b\n c: 5: Me']) {
+    for (const definition of ['pie title 占用\n "a" : 40\n "b" : 60', 'mindmap\n root((画板))\n  看\n  画', 'gitGraph\n commit\n branch a\n commit', 'journey\n title a\n section b\n c: 5: Me']) { // check-english: zh (Chinese labels)
       const said = await helper.refusal({ do: 'mermaid', elements: [], mermaid: definition })
       assert.match(said, /flowchart, sequence, class, ER, state, gantt, quadrant.*timeline/)
       assert.match(said, /add_elements/)

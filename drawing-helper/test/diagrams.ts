@@ -15,6 +15,7 @@ export const kinds: Record<string, [definition: string, text: string]> = {
 
 const labelled = (label: string) => `flowchart LR\n A((${label})) --> B[${label}]\n B --> C{${label}}\n C --> D([${label}])`
 
+// check-english: zh (Chinese labels, as above)
 export const diagrams: Record<string, string> = {
   ...Object.fromEntries(Object.entries(kinds).map(([kind, [definition]]) => [kind, definition])),
   'groups and other shapes': 'flowchart TD\n subgraph 服务端\n A[(数据库)] --> B{{合并}}\n end\n subgraph The console\n C([编辑器]) --> D((手机))\n end\n B -.-> C\n D ==> A',
