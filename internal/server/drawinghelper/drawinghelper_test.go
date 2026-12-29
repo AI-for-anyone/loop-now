@@ -27,6 +27,10 @@ func TestMain(m *testing.M) {
 		fake()
 		return
 	}
+	if os.Getenv(serverEnv) != "" {
+		serve()
+		return
+	}
 	os.Exit(m.Run())
 }
 
