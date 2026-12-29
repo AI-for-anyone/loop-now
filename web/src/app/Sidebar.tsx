@@ -26,6 +26,7 @@ import { DropLine } from './left-side/TreeParts'
 import { useActiveTasks } from './left-side/use-active-tasks'
 import { PROJECTS, useLeftTree } from './left-side/use-left-tree'
 import { headingClass } from './left-side/side-row'
+import { useSteadyScroll } from './left-side/steady-scroll'
 import { besideSideButton, sideButtonLeft } from './side-button'
 import type { WaitingThing } from './left-side/waiting'
 import { WaitingBlock } from './left-side/WaitingBlock'
@@ -37,8 +38,8 @@ const iconButton =
 
 // The left side of the console on a computer (and in the drawer of a narrow window): the desk the page lies on.
 // - Top (fixed): the brand, New and search. The button that folds this side stands over it, left of the brand (AppLayout).
-// - Middle (the only part that scrolls): what waits for the person, then each project with its tasks under way and its Agents, then the
-//   platform's Agents.
+// - What waits for the person (fixed, only while something does): a sheet of its own above the list.
+// - Middle (the part that scrolls): each project with its tasks under way and its Agents, then the platform's Agents.
 // - Bottom (fixed): the connection while it is not well, the desktop app's update, and the account with the pages that belong to no project.
 export function Sidebar({
   projects,
@@ -85,6 +86,8 @@ export function Sidebar({
   const nameOf = (agentId: string) => names.get(agentId)
 
   const offline = !projects && (!reachable || isUnreachable(projectsError))
+  const showWaiting = !offline && waiting.length > 0
+  useSteadyScroll(treeRef, showWaiting ? waiting.length : 0)
   const desktop = hasInsetTitleBar()
   const newProject = tree.activeProject ?? projectList.find((project) => project.isDefault) ?? projectList[0] ?? null
 
@@ -115,7 +118,7 @@ export function Sidebar({
         {brand}
       </div>
 
-      <div className="flex shrink-0 gap-1 px-2 pb-4">
+      <div className={cn('flex shrink-0 gap-1 px-2', showWaiting && 'pb-3')}>
         <NewMenu
           project={newProject}
           reachable={reachable}
@@ -130,14 +133,19 @@ export function Sidebar({
         </button>
       </div>
 
+      {showWaiting && (
+        <div className="shrink-0 px-2">
+          <WaitingBlock things={waiting} now={now} openId={openWaitingId} onOpen={onOpenWaiting} />
+        </div>
+      )}
+
+      {/* Its rows fade out at both ends; the scroll padding keeps a row that is brought into view clear of that. */}
       {/* Positioned so sr-only text inside rows scrolls with the list instead of stretching the page. */}
-      <div ref={treeRef} data-sidebar-scroll className="no-scrollbar relative min-h-0 flex-1 scroll-pb-8 overflow-x-hidden overflow-y-auto px-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-24px),transparent)]">
+      <div ref={treeRef} data-sidebar-scroll className="no-scrollbar relative min-h-0 flex-1 scroll-pt-6 scroll-pb-8 overflow-x-hidden overflow-y-auto px-2 pt-4 pb-6 [mask-image:linear-gradient(to_bottom,transparent,#000_16px,#000_calc(100%-24px),transparent)]">
         {offline ? (
           <SidebarSkeleton />
         ) : (
           <>
-            <WaitingBlock things={waiting} now={now} openId={openWaitingId} onOpen={onOpenWaiting} />
-
             {!projects && !projectsError && <p className="px-2 text-[12px] leading-4 text-sidebar-muted">{t.common.loading}</p>}
             {!projects && projectsError ? <ErrorAlert error={projectsError} className="text-[13px]" /> : null}
             {projects?.length === 0 && (

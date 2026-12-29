@@ -41,6 +41,9 @@
     --color-surface-well: var(--surface-well);
     --color-attention-text: var(--attention-text);
     --color-attention-dot: var(--attention-dot);
+    --color-waiting-edge: var(--waiting-edge);
+    --color-waiting-hover: var(--waiting-hover);
+    --color-waiting-open: var(--waiting-open);
     --color-busy-text: var(--busy-text);
     --color-busy-soft: var(--busy-soft);
     --color-fresh-text: var(--fresh-text);

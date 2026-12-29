@@ -340,17 +340,27 @@ describe('A folded project', () => {
 })
 
 describe('What waits for the person', () => {
-  it('is on top of the left side, four rows and the rest behind one; with nothing there is no block', async () => {
+  it('stands above the list, which scrolls without it: three rows and the rest behind one', async () => {
     const { user } = setup({ messages: Array.from({ length: 6 }, (_, i) => ask(`Question ${i + 1}?`, [])) })
     const list = await waitingList()
-    expect(within(list).getAllByRole('button')).toHaveLength(4)
+    const tree = document.querySelector('[data-sidebar-scroll]')!
+    expect(tree).toContainElement(await findProjectAgentsList())
+    expect(tree).not.toContainElement(list)
+    expect(list.compareDocumentPosition(tree) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(list).getAllByRole('button')).toHaveLength(3)
     // Both lines may be cut off in a narrow left side.
     expect(within(list).getAllByRole('button')[0]).toHaveAttribute('title', expect.stringMatching(/^Question \d\?\n.*loop-now-main.*\n/))
     expect(screen.getByRole('heading', { name: /6 things wait for you/ })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '2 more' }))
+    await user.click(screen.getByRole('button', { name: '3 more' }))
     expect(within(list).getAllByRole('button')).toHaveLength(6)
     await user.click(screen.getByRole('button', { name: 'Show fewer' }))
-    expect(within(list).getAllByRole('button')).toHaveLength(4)
+    expect(within(list).getAllByRole('button')).toHaveLength(3)
+  })
+
+  it('three things need no button for the rest', async () => {
+    setup({ messages: [ask('First?', []), ask('Second?', []), ask('Third?', [])] })
+    expect(within(await waitingList()).getAllByRole('button')).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: /\d more$/ })).toBeNull()
   })
 
   it('no block while nothing waits', async () => {
