@@ -5,6 +5,7 @@ describe("An Agent's addresses", () => {
   it('say which Agent and which of its pages they are, also with a slash at the end', () => {
     expect(agentPageOf('/p/data%20lab/agents/a1/config')).toEqual({ root: '/p/data%20lab/agents/a1', agentId: 'a1', page: 'config' })
     expect(agentPageOf('/platform/agents/a1/inbox/')).toEqual({ root: '/platform/agents/a1', agentId: 'a1', page: 'inbox' })
+    expect(agentPageOf('/p/shop/agents/a1/terminal')).toEqual({ root: '/p/shop/agents/a1', agentId: 'a1', page: 'terminal' })
     for (const own of ['/p/shop/agents/a1', '/p/shop/agents/a1/']) expect(agentPageOf(own)).toEqual({ root: '/p/shop/agents/a1', agentId: 'a1', page: null })
     for (const other of ['/', '/p/shop', '/p/shop/agents', '/platform/agents', '/p/shop/tasks/t1', '/p/shop/agents/a1/other']) expect(agentPageOf(other)).toBeNull()
   })

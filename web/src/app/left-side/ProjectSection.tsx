@@ -12,6 +12,7 @@ import { navMenuContentClass, navMenuItemClass } from '@/lib/nav-row'
 import { projectBase, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 import { dragHandleProps } from '../sidebar-drag'
+import { moveKeyProps } from './move-keys'
 import { agentRowState, type UnreadNote } from './row-state'
 import { headingClass, treeListClass } from './side-row'
 import { DropLine, MoveItems } from './TreeParts'
@@ -33,8 +34,10 @@ export function AgentRows({
   unread,
   now,
   currentAgentId,
+  last = true,
   rowRef,
   reorder,
+  moveItems,
   onSelect,
 }: {
   agents: Schemas['AgentListItem'][]
@@ -45,8 +48,12 @@ export function AgentRows({
   unread: ReadonlyMap<string, UnreadNote>
   now: number
   currentAgentId: string | null
+  // Nothing comes after them: the line of the tree ends with the last one.
+  last?: boolean
   rowRef: Ref<HTMLAnchorElement>
   reorder: SidebarReorder
+  // Whether the ⋯ menus offer Move up / Move down.
+  moveItems: boolean
   onSelect?: () => void
 }) {
   const list = agentList(scopeKey)
@@ -62,12 +69,12 @@ export function AgentRows({
             state={agentRowState(agent, unread.get(agent.id))}
             now={now}
             current={current}
-            last={index === agents.length - 1}
+            last={last && index === agents.length - 1}
             onSelect={onSelect}
             rowRef={current ? rowRef : undefined}
             dragging={reorder.drag?.list === list && reorder.drag.from === index}
-            handle={dragHandleProps(reorder.canDrag, (event) => reorder.start(event, list, index))}
-            menu={<MoveItems reorder={reorder} list={list} index={index} count={agents.length} />}
+            handle={{ ...dragHandleProps(reorder.canDrag, (event) => reorder.start(event, list, index)), ...moveKeyProps(reorder, list, index) }}
+            menu={moveItems && <MoveItems reorder={reorder} list={list} index={index} count={agents.length} />}
           />
         )
       })}
@@ -76,13 +83,15 @@ export function AgentRows({
   )
 }
 
-// A project on the left side: its heading (the arrow folds it, the name opens its home), then its tasks under way and its Agents.
+// A project on the left side: its heading (the arrow folds it, the name opens its home), then its tasks under way, its Agents and its
+// drawings.
 // Folded, it shows how many Agents it has, and an amber dot while something in it waits for the person.
 export function ProjectSection({
   project,
   index,
   count,
   reorder,
+  moveItems,
   expanded,
   apart,
   current,
@@ -94,7 +103,9 @@ export function ProjectSection({
   rowRef,
   onToggle,
   onCreateAgent,
+  onCreateDrawing,
   onSelect,
+  drawings,
   children,
 }: {
   project: Schemas['Project']
@@ -102,8 +113,10 @@ export function ProjectSection({
   index: number
   count: number
   reorder: SidebarReorder
+  // Whether the ⋯ menu offers Move up / Move down.
+  moveItems: boolean
   expanded: boolean
-  // Space above it: it or the project before it is open. Folded projects in a row stand together.
+  // A little space above it: the project before it is open, and its last Agent is not one of this heading's rows.
   apart: boolean
   // The page is the project's own (not an Agent's or a task's row).
   current: boolean
@@ -116,7 +129,10 @@ export function ProjectSection({
   rowRef: Ref<HTMLAnchorElement>
   onToggle: (projectId: string) => void
   onCreateAgent: (project: Schemas['Project']) => void
+  onCreateDrawing: (projectId: string) => void
   onSelect?: () => void
+  // After its Agents, or what is said in their place.
+  drawings: ReactNode
   children: ReactNode
 }) {
   const navigate = useNavigate()
@@ -128,10 +144,11 @@ export function ProjectSection({
   }
   const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon
   return (
-    <li data-reorder-item className={cn('min-w-0 first:pt-0', apart && 'pt-5', reorder.drag?.list === PROJECTS && reorder.drag.from === index && 'opacity-40')}>
+    <li data-reorder-item className={cn('min-w-0', apart && 'pt-2', reorder.drag?.list === PROJECTS && reorder.drag.from === index && 'opacity-40')}>
       <div
         {...dragHandleProps(reorder.canDrag, (event) => reorder.start(event, PROJECTS, index))}
-        className={cn('group/proj relative', headingClass, current ? 'bg-sidebar-active-bg' : menuOpen ? 'bg-sidebar-hover' : 'hover:bg-sidebar-hover')}
+        // On a touch screen, where nothing hovers, the buttons are always there and have room of their own.
+        className={cn('group/proj relative pointer-coarse:pr-[60px]', headingClass, current ? 'bg-sidebar-active-bg' : menuOpen ? 'bg-sidebar-hover' : 'hover:bg-sidebar-hover')}
       >
         <button
           type="button"
@@ -149,6 +166,7 @@ export function ProjectSection({
           onClick={onSelect}
           aria-current={current ? 'page' : undefined}
           title={project.name}
+          {...moveKeyProps(reorder, PROJECTS, index)}
           // The buttons that come up at the right leave it the rest of the heading.
           className={cn(
             'min-w-0 truncate rounded-[4px] outline-none focus-visible:shadow-focus group-hover/proj:pr-[52px] group-has-[:focus-visible]/proj:pr-[52px]',
@@ -175,8 +193,8 @@ export function ProjectSection({
         <div
           className={cn(
             'absolute top-1 right-1 flex items-center transition-opacity',
-            menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/proj:pointer-events-auto group-hover/proj:opacity-100 group-has-[:focus-visible]/proj:pointer-events-auto group-has-[:focus-visible]/proj:opacity-100',
-            current ? 'bg-sidebar-active-bg' : 'bg-sidebar-hover',
+            menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 group-hover/proj:pointer-events-auto group-hover/proj:opacity-100 group-has-[:focus-visible]/proj:pointer-events-auto group-has-[:focus-visible]/proj:opacity-100',
+            current ? 'bg-sidebar-active-bg' : 'bg-sidebar-hover pointer-coarse:bg-transparent',
           )}
         >
           <button
@@ -214,8 +232,16 @@ export function ProjectSection({
                   <NavIcon name="plus" className="size-4 text-ink-500 [stroke-width:2.2]" />
                   <span>{t.agents.create}</span>
                 </DropdownMenu.Item>
-                <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
-                <MoveItems reorder={reorder} list={PROJECTS} index={index} count={count} />
+                <DropdownMenu.Item disabled={!reachable} onSelect={() => onCreateDrawing(project.id)} className={navMenuItemClass}>
+                  <NavIcon name="plus" className="size-4 text-ink-500 [stroke-width:2.2]" />
+                  <span>{t.drawings.create}</span>
+                </DropdownMenu.Item>
+                {moveItems && (
+                  <>
+                    <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+                    <MoveItems reorder={reorder} list={PROJECTS} index={index} count={count} />
+                  </>
+                )}
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
@@ -227,6 +253,7 @@ export function ProjectSection({
           {loading && <p className="py-2 pr-2 pl-7 text-[12px] leading-4 text-sidebar-muted">{t.common.loading}</p>}
           {error ? <ErrorAlert error={error} className="text-[13px]" /> : null}
           {empty && <p className="py-2 pr-2 pl-7 text-[12px] leading-4 text-sidebar-muted">{t.agents.empty}</p>}
+          {drawings}
         </div>
       )}
     </li>

@@ -13,7 +13,7 @@ export const scopeKey = (scope: Scope): ScopeKey => (scope.kind === 'platform' ?
 export const projectBase = (name: string) => `/p/${encodeURIComponent(name)}`
 export const scopeBase = (scope: Scope) => (scope.kind === 'platform' ? '/platform' : projectBase(scope.project.name))
 export const agentsPath = (scope: Scope) => `${scopeBase(scope)}/agents`
-export type AgentTab = 'chat' | 'config' | 'folder' | 'inbox'
+export type AgentTab = 'chat' | 'config' | 'folder' | 'inbox' | 'terminal'
 export const agentPath = (scope: Scope, agentId: string, tab?: AgentTab) =>
   `${agentsPath(scope)}/${agentId}${tab ? `/${tab}` : ''}`
 export type ProjectSettingsTab = 'general' | 'context' | 'credentials' | 'plugins' | 'danger'

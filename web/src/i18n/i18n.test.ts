@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { enUS } from './en-US'
+import { drawingParts as enDrawings } from './en-US/drawing-parts'
 import { grouped, plural } from './format'
 import { locale, resolveLocale } from './locale'
 import { t } from './index'
 import { zhCN } from './zh-CN'
+import { drawingParts as zhDrawings } from './zh-CN/drawing-parts'
 
 // The Chinese table on its own (its punctuation, units and date formats): see src/zh-CN/i18n/zh-table.zh.test.ts.
 describe('copy tables', () => {
@@ -41,6 +43,7 @@ describe('copy tables', () => {
       return out
     }
     expect(shape(enUS, 't', [])).toEqual(shape(zhCN, 't', []))
+    expect(shape(enDrawings, 'drawingText', [])).toEqual(shape(zhDrawings, 'drawingText', []))
   })
 
   it('UI language: ?lang= first, then the saved choice, then the browser language (Chinese for zh*, English otherwise)', () => {

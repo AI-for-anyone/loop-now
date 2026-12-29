@@ -68,6 +68,7 @@ const (
 	CodeConfirmationRequired            = "confirmation_required"
 	CodeTerminalLimit                   = "terminal_limit"
 	CodeDrawingUnreadable               = "drawing_unreadable"
+	CodeWorkingFolderMissing            = "working_folder_missing"
 )
 
 // FieldError is a field-level error.

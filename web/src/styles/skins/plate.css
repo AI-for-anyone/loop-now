@@ -58,6 +58,9 @@
   --surface-well: var(--paper-tab);
   --attention-text: var(--ink);
   --attention-dot: #C4570A;
+  --waiting-edge: color-mix(in srgb, var(--attention-dot) 50%, transparent);
+  --waiting-hover: #F7ECE1;
+  --waiting-open: #F1DCCA;
   --busy-text: var(--riso-blue);
   --busy-soft: #A9B6E4;
   --fresh-text: #17663F;

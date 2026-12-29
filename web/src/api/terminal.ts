@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { config } from '@/config'
 import { api, ApiError, call, type Schemas } from './client'
@@ -80,6 +81,29 @@ export function useCreateTerminal() {
       void client.invalidateQueries({ queryKey: terminalKeys.list })
     },
   })
+}
+
+const starting = new Map<string, Promise<Schemas['Terminal']>>()
+
+// The terminal of an Agent: the preferred one if it still runs, else another one opened for this Agent that runs, else a new one, in the
+// Agent's working folder. The list is read again first, because a shell may have ended meanwhile. Asked again while a new one starts, it
+// is that one: there are never two.
+export function useAgentTerminal() {
+  const client = useQueryClient()
+  const { mutateAsync: create } = useCreateTerminal()
+  return useCallback(
+    (agentId: string, preferred: string | null): Promise<Schemas['Terminal']> => {
+      const find = async () => {
+        const { terminals } = await client.fetchQuery({ queryKey: terminalKeys.list, queryFn: () => call(api.GET('/terminals')), staleTime: 0 })
+        const running = terminals.filter((item) => item.agentId === agentId && item.state === 'running')
+        return running.find((item) => item.id === preferred) ?? running[0] ?? (await create({ agentId }))
+      }
+      const under = starting.get(agentId) ?? find().finally(() => starting.delete(agentId))
+      starting.set(agentId, under)
+      return under
+    },
+    [client, create],
+  )
 }
 
 export function useRenameTerminal() {

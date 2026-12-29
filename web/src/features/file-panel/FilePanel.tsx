@@ -1,16 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { Link as RouterLink, useInRouterContext } from 'react-router'
-import { AlertTriangle, ChevronDown, ChevronLeft, ExternalLink, Folder, Maximize2, Minimize2, PanelRight, Plus, RotateCw, X } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronLeft, ExternalLink, Folder, Maximize2, Minimize2, PanelRight, RotateCw, X } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { mac } from '@/features/chat/composer-style'
 import { fileCardAppearance } from '@/features/chat/file-cards'
+import { DrawingListContext } from '@/features/drawings/actions'
+import { DrawingTabIcon } from '@/features/drawings/DrawingTabIcon'
+import { DrawingPanelTools } from '@/features/drawings/lazy'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
 import { BottomSheet } from '@/features/phone/BottomSheet'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { FilePanelResizeHandle } from './FilePanelResizeHandle'
-import { NewTabPage } from './NewTabPage'
-import { isFileTab, useFilePanel, type FileTab, type PanelTab, type PanelViewMode } from './panel-context'
+import { useFilePanel, type DrawingSlot, type PanelTab, type PanelViewMode } from './panel-context'
 import { panelPageIcon, panelPageName } from './panel-pages'
 import { usePanelView } from './panel-view'
 import {
@@ -116,11 +118,13 @@ function PanelNote({
 // left there is nothing to choose, and both go away.
 function PhoneTabs({
   tabs,
+  nameOf,
   activeIndex,
   onSelect,
   onClose,
 }: {
-  tabs: readonly FileTab[]
+  tabs: readonly PanelTab[]
+  nameOf: (tab: PanelTab) => string
   activeIndex: number
   onSelect: (id: string) => void
   onClose: (id: string) => void
@@ -141,27 +145,31 @@ function PhoneTabs({
       </button>
       <BottomSheet open={open} onOpenChange={setOpen} title={copy.label} showTitle>
         <ul className="flex flex-col pb-1">
-          {tabs.map(({ file }, index) => (
-            <li key={file.rawURL} className="flex items-center gap-1 border-b border-hairline last:border-b-0">
+          {tabs.map((tab, index) => (
+            <li key={tab.id} className="flex items-center gap-1 border-b border-hairline last:border-b-0">
               <button
                 type="button"
                 aria-current={index === activeIndex ? 'true' : undefined}
                 onClick={() => {
-                  onSelect(file.rawURL)
+                  onSelect(tab.id)
                   setOpen(false)
                 }}
                 className="flex min-h-14 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-ticket px-1 text-left outline-none focus-visible:shadow-focus"
               >
-                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: fileCardAppearance(file.path).color }} aria-hidden="true" />
+                {tab.kind === 'file' ? (
+                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: fileCardAppearance(tab.file.path).color }} aria-hidden="true" />
+                ) : (
+                  <DrawingTabIcon className="-mx-1 size-4 text-ink-500" />
+                )}
                 <span className="min-w-0">
-                  <span className={cn('block truncate text-[15px] text-ink', index === activeIndex && 'font-semibold')}>{file.name}</span>
-                  <span className="block truncate font-mono text-[12px] text-ink-500">{file.path}</span>
+                  <span className={cn('block truncate text-[15px] text-ink', index === activeIndex && 'font-semibold')}>{nameOf(tab)}</span>
+                  {tab.kind === 'file' && <span className="block truncate font-mono text-[12px] text-ink-500">{tab.file.path}</span>}
                 </span>
               </button>
               <button
                 type="button"
-                aria-label={copy.closeTab(file.name)}
-                onClick={() => onClose(file.rawURL)}
+                aria-label={copy.closeTab(nameOf(tab))}
+                onClick={() => onClose(tab.id)}
                 className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-ticket text-ink-500 outline-none focus-visible:shadow-focus"
               >
                 <X className="size-4" strokeWidth={2} aria-hidden="true" />
@@ -177,6 +185,7 @@ function PhoneTabs({
 // One tab of the strip: its icon (a file has a dot in its kind's color), its name, and the button that closes it.
 function PanelTabItem({
   tab,
+  name,
   selected,
   buttonRef,
   onSelect,
@@ -184,13 +193,13 @@ function PanelTabItem({
   onClose,
 }: {
   tab: PanelTab
+  name: string
   selected: boolean
   buttonRef: (element: HTMLButtonElement | null) => void
-  onSelect: () => void
+  onSelect: (event: ReactMouseEvent) => void
   onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void
   onClose: () => void
 }) {
-  const name = tabName(tab)
   const Icon = tab.kind === 'page' ? panelPageIcon[tab.id] : null
   return (
     <div
@@ -211,6 +220,7 @@ function PanelTabItem({
         className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[6px] text-left text-[13px] font-medium outline-none focus-visible:shadow-focus"
       >
         {Icon && <Icon className="size-[15px] shrink-0" strokeWidth={1.75} aria-hidden="true" />}
+        {tab.kind === 'drawing' && <DrawingTabIcon className="size-[15px]" />}
         {tab.kind === 'file' && (
           <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: fileCardAppearance(tab.file.path).color }} aria-hidden="true" />
         )}
@@ -235,10 +245,20 @@ function PageSlot({ shown, onSlot }: { shown: boolean; onSlot: (slot: HTMLElemen
   return <div ref={onSlot} data-panel-pages="" className={cn('@container/panel min-h-0 flex-1 flex-col overflow-hidden', shown ? 'flex' : 'hidden')} />
 }
 
-const tabName = (tab: PanelTab): string => (tab.kind === 'file' ? tab.file.name : tab.kind === 'page' ? panelPageName(tab.id) : t.filePanel.newTab)
+const tabName = (tab: PanelTab): string => {
+  if (tab.kind === 'file') return tab.file.name
+  if (tab.kind === 'drawing') return tab.name
+  return panelPageName(tab.id)
+}
 
-// The right side of the page's sheet: tabs with files, the Agent's own pages, and a page to open one of them. Its first line is as high as
-// the page's own bar, so the two read as one. On a phone it shows files only, over the whole screen.
+// Where the drawing that is shown goes: its editor lives outside of the panel and is moved in here (DrawingHosts).
+function DrawingPlace({ drawingId, onSlot }: { drawingId: string; onSlot: (slot: DrawingSlot | null) => void }) {
+  const slot = useCallback((element: HTMLElement | null) => onSlot(element && { drawingId, element }), [drawingId, onSlot])
+  return <div ref={slot} data-panel-drawing="" className="min-h-0 flex-1 overflow-hidden" />
+}
+
+// The right side of the page's sheet: tabs with files and the Agent's own pages. Its first line is as high as the page's own bar,
+// so the two read as one. On a phone it shows files only, over the whole screen.
 export function FilePanel({
   mainWidth,
   phone,
@@ -261,6 +281,8 @@ export function FilePanel({
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
 
   const { tabs, activeTab, open, canDock, layout } = usePanelView(mainWidth, phone)
+  const drawings = useContext(DrawingListContext)
+  const nameOf = (tab: PanelTab) => (tab.kind === 'drawing' ? drawings?.find(({ id }) => id === tab.drawingId)?.name : undefined) ?? tabName(tab)
   const fileTab = activeTab?.kind === 'file' ? activeTab : null
   const activeFile = fileTab?.file ?? null
   const watch = useFileWatch(activeFile, open)
@@ -351,10 +373,10 @@ export function FilePanel({
   }
   const handleCloseTab = (id: string) => (panel.isDirty(id) ? setClosing(id) : closeNow(id))
 
-  // In the Agent's own pages Escape belongs to what is being typed.
+  // In the Agent's own pages Escape belongs to what is being typed, in a drawing to what is being drawn.
   const onPanelKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Escape' || event.defaultPrevented) return
-    if (activeTab.kind === 'page' && event.target !== event.currentTarget) return
+    if ((activeTab.kind === 'page' || activeTab.kind === 'drawing') && event.target !== event.currentTarget) return
     event.preventDefault()
     leavePanel()
   }
@@ -375,6 +397,7 @@ export function FilePanel({
     tabRefs.current[nextIndex]?.focus()
   }
 
+  const shownDrawing = activeTab.kind === 'drawing' ? (drawings?.find(({ id }) => id === activeTab.drawingId) ?? null) : null
   const activeIndex = Math.max(0, tabs.indexOf(activeTab))
 
   const iconBtnClass = cn(
@@ -458,7 +481,7 @@ export function FilePanel({
       )}
 
       <div data-file-panel-sheet className="riso-scrollbar flex min-h-0 min-w-0 flex-1 flex-col bg-surface-canvas">
-      {phone && activeFile ? (
+      {phone ? (
         <header className="flex shrink-0 flex-col border-b border-[var(--file-panel-hairline)]">
           <div className="flex h-[52px] items-center gap-1.5 px-2.5">
             <button
@@ -471,10 +494,10 @@ export function FilePanel({
               <span>{copy.back}</span>
             </button>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[14px] font-semibold text-ink" title={activeFile.path}>
-                {activeFile.name}
+              <div className="truncate text-[14px] font-semibold text-ink" title={activeFile?.path}>
+                {nameOf(activeTab)}
               </div>
-              <div className="truncate font-mono text-[11px] text-ink-500">{activeFile.path}</div>
+              {activeFile && <div className="truncate font-mono text-[11px] text-ink-500">{activeFile.path}</div>}
             </div>
             <div className="flex shrink-0 items-center">{fileTools}</div>
           </div>
@@ -486,7 +509,7 @@ export function FilePanel({
               ) : (
                 <span />
               )}
-              {multi && <PhoneTabs tabs={tabs.filter(isFileTab)} activeIndex={activeIndex} onSelect={panel.selectTab} onClose={handleCloseTab} />}
+              {multi && <PhoneTabs tabs={tabs} nameOf={nameOf} activeIndex={activeIndex} onSelect={panel.selectTab} onClose={handleCloseTab} />}
             </div>
           )}
         </header>
@@ -507,21 +530,18 @@ export function FilePanel({
                 <PanelTabItem
                   key={tab.id}
                   tab={tab}
+                  name={nameOf(tab)}
                   selected={tab.id === activeTab.id}
                   buttonRef={(element) => {
                     tabRefs.current[index] = element
                   }}
-                  onSelect={() => panel.selectTab(tab.id)}
+                  // A click on a drawing goes on drawing in it; with the keys (a click without a count) one stays on the tabs.
+                  onSelect={({ detail }) => (tab.kind === 'drawing' && detail > 0 ? panel.openDrawing({ id: tab.drawingId, name: tab.name }) : panel.selectTab(tab.id))}
                   onKeyDown={(event) => onTabKeyDown(event, index)}
                   onClose={() => handleCloseTab(tab.id)}
                 />
               ))}
             </div>
-            {offersPages && (
-              <button type="button" onClick={panel.openNew} aria-label={copy.newTab} title={copy.newTab} className={iconBtnClass}>
-                <Plus className={barIconClass} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            )}
             <div className="ml-auto flex shrink-0 items-center gap-1 pl-2">
               {canDock && (
                 <button type="button" onClick={panel.toggleExpanded} aria-label={expandLabel} title={expandLabel} className={iconBtnClass}>
@@ -553,6 +573,7 @@ export function FilePanel({
               <div className="flex shrink-0 items-center gap-0.5">{fileTools}</div>
             </div>
           )}
+          {activeTab.kind === 'drawing' && <DrawingPanelTools drawingId={activeTab.drawingId} drawing={shownDrawing} />}
         </header>
       )}
 
@@ -571,7 +592,7 @@ export function FilePanel({
           )}
         </div>
       )}
-      {activeTab.kind === 'new' && <NewTabPage />}
+      {activeTab.kind === 'drawing' && open && <DrawingPlace drawingId={activeTab.drawingId} onSlot={panel.setDrawingSlot} />}
       {/* The page beside the panel renders the Agent's own pages in here (AgentPage). */}
       {!phone && <PageSlot shown={activeTab.kind === 'page'} onSlot={panel.setPageSlot} />}
       </div>

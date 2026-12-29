@@ -10,7 +10,7 @@ import { agentParty, consoleParty, makeInboxMessage, summaryOf } from '@/test/in
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { actAsPhone, baseHandlers, findPanelTab, openInPanel, panel, resizableWindow, setWindowWidth, sidebar } from '@/test/shell'
+import { actAsComputer, actAsPhone, baseHandlers, findPanelTab, openInPanel, openPhoneDrawer, panel, resizableWindow, setWindowWidth, sidebar } from '@/test/shell'
 
 type Tab = 'chat' | 'config' | 'folder' | 'inbox'
 
@@ -68,25 +68,29 @@ describe("An Agent's pages beside its conversation", () => {
     expect(input).toHaveValue('Half a sent')
   })
 
-  it('a new tab offers the pages, the terminal only where it may be used; the chosen page takes its place, and is never there twice', async () => {
-    const { user, unmount } = setup()
-    await user.click(await screen.findByRole('button', { name: 'Open side panel' }))
-    const cards = () => [...document.querySelectorAll('[data-new-tab] button')].map((card) => card.textContent)
-    expect(cards()).toEqual(['FolderSee and edit its files', 'ConfigPrompt, model and tools', 'InboxMessages sent to it'])
-    await user.click(screen.getByRole('button', { name: /^Config/ }))
-    expect(tabNames()).toEqual(['Config'])
+  it('with nothing opened there is no button at the top right and the shortcut does nothing; a page is never there twice, and with the last one the button goes', async () => {
+    const { user } = setup()
+    await composer()
+    const show = () => screen.queryByRole('button', { name: 'Open side panel' })
+    expect(show()).toBeNull()
+    await user.keyboard(toggle)
+    expect(hidden()).toBe(true)
+    expect(document.querySelector('[data-file-panel]')).toBeNull()
+
+    await openInPanel(user, 'Config')
     await openInPanel(user, 'Folder')
-    expect(tabNames()).toEqual(['Config', 'Folder'])
     await openInPanel(user, 'Config')
     expect(tabNames()).toEqual(['Config', 'Folder'])
     expect(await findPanelTab('Config')).toHaveAttribute('aria-selected', 'true')
-    unmount()
-
-    const other = setup('chat', { terminal: true })
-    await other.user.click(await screen.findByRole('button', { name: 'Open side panel' }))
-    await waitFor(() => expect(cards()).toHaveLength(4))
-    await other.user.click(screen.getByRole('button', { name: /^Terminal/ }))
-    expect(await within(panel()).findByRole('button', { name: 'Open a terminal' })).toBeInTheDocument()
+    expect(within(panel()).queryByRole('button', { name: /new tab/i })).toBeNull()
+    await user.keyboard(toggle)
+    await user.click(show()!)
+    expect(tabNames()).toEqual(['Config', 'Folder'])
+    for (const name of ['Config', 'Folder']) await user.click(within(panel()).getByRole('button', { name: `Close ${name}` }))
+    expect(hidden()).toBe(true)
+    expect(show()).toBeNull()
+    // The focus is back where the page was opened.
+    expect(screen.getByRole('button', { name: 'More' })).toHaveFocus()
   })
 
   it('hiding keeps the tabs and what is typed in them, and gives the focus back; the shortcut works while writing', async () => {
@@ -418,6 +422,8 @@ describe('Going to one of its pages', () => {
     const { user } = setup()
     const input = await composer()
     const show = () => screen.getByRole('button', { name: 'Open side panel' })
+    await openInPanel(user, 'Inbox')
+    await user.keyboard(toggle)
     show().focus()
     await user.keyboard('{Enter}')
     expect(panel()).toHaveFocus()
@@ -430,5 +436,104 @@ describe('Going to one of its pages', () => {
     await user.keyboard(`Hello${toggle}`)
     expect(hidden()).toBe(true)
     expect(input).toHaveFocus()
+  })
+})
+
+describe("The menu of an Agent's row", () => {
+  const dots = (name: string) => within(sidebar()).findByRole('button', { name: `Actions for ${name}` })
+  const items = async () => (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+  const two = () => [makeAgent({ name: 'Agent A' }), makeAgent({ name: 'Agent B' })]
+
+  it('offers its pages and nothing else on a computer, the terminal only where it may be used', async () => {
+    actAsComputer()
+    const first = setup()
+    await first.user.click(await dots('Agent A'))
+    expect(await items()).toEqual(['Folder', 'Config', 'Inbox'])
+    first.unmount()
+    const second = setup('chat', { terminal: true })
+    await composer()
+    await second.user.click(await dots('Agent A'))
+    expect(await items()).toEqual(['Folder', 'Terminal', 'Config', 'Inbox'])
+  })
+
+  it.each(['Folder', 'Config', 'Inbox'])('%s opens beside the conversation of the Agent whose row it is, one step in the history', async (page) => {
+    const [a, b] = two()
+    const { user, router, chatPath } = setup('chat', { agents: [a, b] })
+    await composer()
+    await user.click(await dots('Agent B'))
+    await user.click(await screen.findByRole('menuitem', { name: page }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agent B' })).toBeInTheDocument()
+    expect(await findPanelTab(page)).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(router.state.location.pathname).toBe(defaultAgentPath(b.id, 'chat')))
+    await act(() => router.navigate(-1))
+    expect(router.state.location.pathname).toBe(chatPath)
+    expect(hidden()).toBe(true)
+  })
+
+  it('by keyboard; the conversation of the shown Agent stays with what is written in it, and the focus comes back to the button', async () => {
+    const { user, router, chatPath } = setup()
+    const input = await composer()
+    await user.type(input, 'Half a sent')
+    const button = await dots('Agent A')
+    act(() => button.focus())
+    await user.keyboard('{Enter}')
+    await screen.findByRole('menu')
+    await user.keyboard('{Escape}')
+    expect(button).toHaveFocus()
+    await user.keyboard('{Enter}')
+    await screen.findByRole('menu')
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(await findPanelTab('Config')).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(router.state.location.pathname).toBe(chatPath))
+    expect(input).toHaveValue('Half a sent')
+    await user.click(within(panel()).getByRole('button', { name: 'Close Config' }))
+    expect(hidden()).toBe(true)
+    expect(button).toHaveFocus()
+    expect(input).toHaveValue('Half a sent')
+  })
+
+  it("asks before unsaved settings are left for another Agent's page", async () => {
+    const { user, router, chatPath } = setup('config', { agents: two() })
+    await user.type(await screen.findByLabelText('Display name'), ' two')
+    await user.click(await dots('Agent B'))
+    await user.click(await screen.findByRole('menuitem', { name: 'Folder' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('You have unsaved changes')
+    expect(router.state.location.pathname).toBe(chatPath)
+    await user.click(within(dialog).getByRole('button', { name: 'Leave' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agent B' })).toBeInTheDocument()
+    await findPanelTab('Folder')
+  })
+
+  it('in the drawer of a phone each opens as a page of its own; Back leads to where the person was', async () => {
+    actAsPhone()
+    const [a, b] = two()
+    const { user, router, chatPath } = setup('chat', { agents: [a, b], terminal: true })
+    const drawer = await openPhoneDrawer(user)
+    await user.click(await within(drawer).findByRole('button', { name: 'Actions for Agent B' }))
+    expect(await items()).toEqual(['Folder', 'Terminal', 'Config', 'Inbox', 'Move up', 'Move down'])
+    await user.click(screen.getByRole('menuitem', { name: 'Inbox' }))
+    expect(await screen.findByText('No Inbox messages yet.')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe(defaultAgentPath(b.id, 'inbox'))
+    expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull()
+    await act(() => router.navigate(-1))
+    expect(router.state.location.pathname).toBe(chatPath)
+  })
+})
+
+describe("The menu beside the Agent's name", () => {
+  it('offers the same pages, by arrow keys too, with what it had below', async () => {
+    const { user } = setup('chat', { terminal: true })
+    await composer()
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    const menu = await screen.findByRole('dialog', { name: 'Agent info' })
+    await within(menu).findByRole('button', { name: 'Terminal' })
+    const labels = [...menu.querySelectorAll('[data-menu-item]')].map((item) => item.textContent)
+    expect(labels).toEqual(['Folder', 'Terminal', 'Config', 'Inbox', `Back to ${defaultProject.name}`])
+    act(() => within(menu).getByRole('button', { name: 'Folder' }).focus())
+    await user.keyboard('{ArrowUp}')
+    expect(within(menu).getByRole('link')).toHaveFocus()
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}')
+    expect(await findPanelTab('Config')).toHaveAttribute('aria-selected', 'true')
   })
 })

@@ -37,6 +37,7 @@ export const shell = {
     agentActions: (name: string) => `${name} 更多操作`,
     moveUp: '上移',
     moveDown: '下移',
+    moved: (name: string, place: number, count: number) => `${name} 现在排第 ${place}，共 ${count} 个`,
     reorderFailed: '新顺序没有保存，可以再试一次。',
     reorderStale: '列表在别处改过了，新顺序没有保存，现在显示的是最新顺序。',
   },

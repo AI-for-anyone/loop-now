@@ -16,10 +16,10 @@ import (
 // Supported reports whether this system runs terminals.
 func Supported() bool { return true }
 
-// startShell starts the login shell on a new pseudo-terminal, in its own session with the pseudo-terminal as its
+// startShell starts the login shell in its folder on a new pseudo-terminal, in its own session with the pseudo-terminal as its
 // controlling terminal. The master side is returned non-blocking, so closing it stops a read in progress.
 func startShell(c shellConfig) (*exec.Cmd, *os.File, error) {
-	cmd := &exec.Cmd{Path: c.shell, Args: []string{"-" + filepath.Base(c.shell)}, Env: c.env, Dir: c.home}
+	cmd := &exec.Cmd{Path: c.shell, Args: []string{"-" + filepath.Base(c.shell)}, Env: c.env, Dir: c.dir}
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(c.cols), Rows: uint16(c.rows)})
 	if err != nil {
 		return nil, nil, err

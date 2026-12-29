@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { tasksPath } from '@/api/tasks'
 import { routes } from '@/app/routes'
 import { locale } from '@/i18n/locale'
-import { agentsUrl, apiUrl, context, defaultAgentPath, defaultProject, makeActivity, makeAgent, makeProject, projectsUrl, toListItem } from '@/test/api'
+import { agentsUrl, apiUrl, context, defaultAgentPath, defaultProject, makeActivity, makeAgent, makeProject, makeTaskStep, projectsUrl, toListItem } from '@/test/api'
 import { makeSleep } from '@/test/sleep'
 import { FakeEventSource } from '@/test/fake-event-source'
 import { projectBackend } from '@/test/projects'
@@ -51,11 +51,12 @@ describe('Chinese console', () => {
     const bg = makeAgent({ name: 'b-bg', backgroundTaskCount: 2 })
     const sleeping = makeAgent({ name: 'c-sleep' })
     const manager = makeAgent({ name: 'd-mgr', isManager: true })
+    const taskSteps = [makeTaskStep({ number: 703, stepTitle: '合并和调整' }), makeTaskStep({ taskId: 'task-8', number: 715, stepTitle: '检查', waiting: true })]
     const sleep = makeSleep({ agentId: sleeping.id, reason: '等待确认', wakeAt: new Date(Date.now() + 120_000).toISOString() })
     server.use(
       http.get(agentsUrl, () =>
         HttpResponse.json({
-          agents: [{ ...toListItem(busy), activity: makeActivity({ state: 'busy', kind: 'command', text: 'npm test' }) }, toListItem(bg), { ...toListItem(sleeping), sleep, sleepRevision: sleep.revision }, toListItem(manager)],
+          agents: [{ ...toListItem(busy), activity: makeActivity({ state: 'busy', kind: 'command', text: 'npm test' }) }, toListItem(bg), { ...toListItem(sleeping), sleep, sleepRevision: sleep.revision }, { ...toListItem(manager), taskSteps }],
         }),
       ),
       ...baseHandlers([busy, bg, sleeping, manager]),
@@ -70,6 +71,7 @@ describe('Chinese console', () => {
     expect(row('c-sleep').querySelector('[data-status="sleep"]')).not.toBeNull()
     expect(row('d-mgr')).toHaveAccessibleName(/^d-mgr · Manager · /)
     expect(row('d-mgr').querySelector('[data-manager]')).not.toBeNull()
+    expect(row('d-mgr')).toHaveAttribute('title', 'd-mgr\nManager\n还没聊过\n在做 #703：合并和调整\n停在 #715：检查，等你\nPi')
   })
 
   it('overview sections and run status summary', async () => {
@@ -100,12 +102,11 @@ describe('Chinese console', () => {
     renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
     const side = await screen.findByRole('region', { name: '右侧面板' })
     expect(within(side).getByRole('tab', { name: '配置' })).toHaveAttribute('aria-selected', 'true')
-    await user.click(within(side).getByRole('button', { name: '新标签页' }))
-    for (const name of ['文件夹看和改它的文件', '配置Prompt、模型和工具', '收件箱发给它的消息']) expect(within(side).getByRole('button', { name })).toBeInTheDocument()
     await user.click(within(side).getByRole('button', { name: '收起右侧' }))
     expect(screen.getByRole('button', { name: '打开右侧' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '更多' }))
     const menu = await screen.findByRole('dialog', { name: 'Agent 信息' })
+    for (const name of ['文件夹', '配置', '收件箱']) expect(within(menu).getByRole('button', { name })).toBeInTheDocument()
     expect(within(menu).getByText('Pi（本机）')).toBeInTheDocument()
     expect(within(menu).getByRole('button', { name: '复制地址' })).toBeInTheDocument()
     expect(within(menu).getByRole('link', { name: '返回项目 test-project' })).toBeInTheDocument()
