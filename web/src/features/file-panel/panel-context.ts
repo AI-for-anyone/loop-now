@@ -25,6 +25,8 @@ export interface PageTab {
   address: PanelPageAddress
   // Grows with every link that opened the page at an address, also the same one again.
   visit: number
+  // Grows every time the page was opened, with or without an address.
+  opened: number
 }
 
 // A drawing of a project (features/drawings). name: as it was when it was opened, for when it is no longer in the list.
@@ -35,13 +37,7 @@ export interface DrawingTab {
   name: string
 }
 
-// The page of the "+" button: what can be opened here.
-export interface NewTab {
-  id: 'new'
-  kind: 'new'
-}
-
-export type PanelTab = FileTab | PageTab | DrawingTab | NewTab
+export type PanelTab = FileTab | PageTab | DrawingTab
 
 export const isFileTab = (tab: PanelTab): tab is FileTab => tab.kind === 'file'
 export const isDrawingTab = (tab: PanelTab): tab is DrawingTab => tab.kind === 'drawing'
@@ -60,8 +56,8 @@ export interface FilePanelContextValue {
   // Whether the panel is shown. A hidden panel keeps its tabs.
   open: boolean
   expanded: boolean
-  // Whether the page beside the panel offers pages of its own (an Agent's conversation does): then there is a "+", and the panel can be
-  // hidden, because the page has a button that brings it back.
+  // Whether the page beside the panel offers pages of its own (an Agent's conversation does): then the panel can be hidden, because the
+  // page has a button that brings it back.
   offersPages: boolean
   // Grows when the person opened something or closed one of several tabs: the panel takes focus then, so Escape works in it. Coming back
   // to a page with an open panel does not move focus.
@@ -74,11 +70,10 @@ export interface FilePanelContextValue {
   openDrawings: ReadonlySet<string>
   // Opens a page, or goes to it when it is open; without an address it stays where it was.
   openPage: (page: PanelPageKind, address?: PanelPageAddress) => void
-  openNew: () => void
   selectTab: (id: string) => void
   closeTab: (id: string) => void
   closePanel: () => void
-  // Shows or hides the panel; showing one without tabs opens a new tab.
+  // Shows or hides the panel; without tabs there is nothing to show.
   togglePanel: () => void
   // Hides the panel for someone who goes on in the page beside it: the focus stays where it is.
   putAway: () => void

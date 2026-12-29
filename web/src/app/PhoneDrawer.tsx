@@ -5,6 +5,7 @@ import { ChevronRight, Folder, FolderOpen, LayoutGridIcon, ListChecksIcon, MoreH
 import type { Schemas } from '@/api/client'
 import { pendingTotal, useInboxPending, type PendingCounts } from '@/api/console-inbox'
 import { useDrawings, type Drawing } from '@/api/drawings'
+import { useTerminalAccess } from '@/api/terminal'
 import { tasksPath, useAllProjectTaskCounts, useTaskList } from '@/api/tasks'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { NavIcon } from '@/components/NavIcon'
@@ -278,6 +279,8 @@ export function PhoneDrawer({
 
   // Global Inbox pending counts & in-progress task counts across all projects.
   const pending = useInboxPending().data
+  // Known before an Agent's menu opens, so that its items do not move under the finger.
+  useTerminalAccess()
   const overviewCounts = pending && { questions: pending.questions.length, unread: pending.unread.length }
   const allTaskPending = pending && sumPending(pending.byTask)
   const pendingByAgent = useMemo(() => new Map((pending?.byAgent ?? []).map((row) => [row.agentId, row])), [pending])

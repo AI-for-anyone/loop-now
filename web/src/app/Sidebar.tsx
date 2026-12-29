@@ -193,7 +193,7 @@ export function Sidebar({
                       count={projectList.length}
                       reorder={reorder}
                       expanded={expanded}
-                      apart={expanded || (index > 0 && tree.expanded.has(projectList[index - 1].id))}
+                      apart={index > 0 && tree.expanded.has(projectList[index - 1].id)}
                       current={mine && here.projectAgentId === null && !(expanded && taskShown)}
                       loading={expanded && (agents?.isPending ?? false)}
                       error={agents?.isError ? agents.error : null}

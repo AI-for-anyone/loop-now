@@ -1990,7 +1990,9 @@ paths:
       summary: Open a terminal
       description: |
         Starts the login shell of the user the server runs as ($SHELL, else /bin/zsh on macOS and /bin/bash on Linux),
-        as a login shell in the home folder, on a pseudo-terminal of cols × rows (80 × 24 when omitted). Its
+        as a login shell on a pseudo-terminal of cols × rows (80 × 24 when omitted). It starts in the home folder, or
+        with agentId in the folder that Agent's CLI works in: the one the person picked (Agent.workingDirectory; 409
+        `working_folder_missing` when it is gone), else the Agent's own. Its
         environment is built from scratch (HOME, USER, LOGNAME, SHELL, a default PATH, TERM=xterm-256color,
         COLORTERM=truecolor, LANG from the person's locale or en_US.UTF-8); nothing of the server's own environment
         reaches it, and the login shell adds the rest from the person's profile. It runs in its own session and keeps
@@ -2011,6 +2013,7 @@ paths:
               schema: { $ref: "#/components/schemas/Terminal" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
@@ -12065,7 +12068,7 @@ components:
         project, otherwise no details), `session_missing`, `template_deleted`, `name_conflict`, `path_conflict`,
         `runtime_in_use` (details is RuntimeInUseDetails), `text_generation_unavailable`, `path_picker_unavailable`,
         `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`, `browser_not_connected`,
-        `terminal_limit`, `drawing_unreadable`.
+        `terminal_limit`, `drawing_unreadable`, `working_folder_missing`.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -12373,6 +12376,7 @@ components:
 - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403)
 - terminal_limit: the most terminals that may run at once (8) are running (409)
 - drawing_unreadable: the file of the drawing cannot be read as a drawing now (it is something else, or only half written); it was left as it is (409)
+- working_folder_missing: the folder the person picked for the Agent (Agent.workingDirectory) is not a folder on this computer any more (409)
 - internal_error: internal server error (500)
 ",
         "enum": [
@@ -12442,6 +12446,7 @@ components:
           "confirmation_required",
           "terminal_limit",
           "drawing_unreadable",
+          "working_folder_missing",
           "background_task_not_found",
           "background_task_ended",
           "permission_request_answered",
@@ -13267,7 +13272,7 @@ components:
 
     Terminal:
       type: object
-      required: [id, number, name, title, state, createdAt, lastUsedAt, openedBy, viewers, cols, rows, endedAt, endReason, exitCode]
+      required: [id, number, name, title, state, createdAt, lastUsedAt, openedBy, agentId, viewers, cols, rows, endedAt, endReason, exitCode]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -13290,6 +13295,10 @@ components:
         createdAt: { type: string, format: date-time }
         lastUsedAt: { type: string, format: date-time, description: "When someone last typed, attached or left" }
         openedBy: { $ref: "#/components/schemas/TerminalActor" }
+        agentId:
+          type: [string, "null"]
+          format: uuid
+          description: The Agent it was opened for, in whose folder its shell started; null for none. The Agent may be deleted by now
         viewers: { type: integer, minimum: 0, description: Connections attached now }
         cols: { type: integer, minimum: 1, maximum: 1000 }
         rows: { type: integer, minimum: 1, maximum: 1000 }
@@ -13318,6 +13327,7 @@ components:
       properties:
         cols: { type: integer, minimum: 1, maximum: 1000 }
         rows: { type: integer, minimum: 1, maximum: 1000 }
+        agentId: { type: string, format: uuid, description: "The Agent it is opened for: its shell starts in the folder that Agent's CLI works in; omitted, in the home folder" }
 
     TerminalPatch:
       type: object

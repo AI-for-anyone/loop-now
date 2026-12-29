@@ -26,8 +26,7 @@ interface PagePanelState {
 type Pages = Record<string, PagePanelState>
 
 const EMPTY_PAGE: PagePanelState = { tabs: [], activeId: null, hidden: false, expanded: false }
-const NEW_TAB: PanelTab = { id: 'new', kind: 'new' }
-const START: Pick<PageTab, 'address' | 'visit'> = { address: { search: '', hash: '' }, visit: 0 }
+const START: Pick<PageTab, 'address' | 'visit' | 'opened'> = { address: { search: '', hash: '' }, visit: 0, opened: 0 }
 
 const without = (pages: Pages, key: string): Pages => {
   if (!(key in pages)) return pages
@@ -36,13 +35,9 @@ const without = (pages: Pages, key: string): Pages => {
   return next
 }
 
-// Puts a tab in the place of the new tab it was opened from, else at the end. One that is open already keeps its place, and the new tab it
-// was chosen in goes.
-const withTab = (tabs: readonly PanelTab[], tab: PanelTab, activeId: string | null): PanelTab[] => {
-  const fromNew = activeId === NEW_TAB.id
-  if (tabs.some(({ id }) => id === tab.id)) return tabs.filter(({ kind }) => !fromNew || kind !== 'new').map((item) => (item.id === tab.id ? tab : item))
-  return fromNew ? tabs.map((item) => (item.kind === 'new' ? tab : item)) : [...tabs, tab]
-}
+// Puts a tab at the end; one that is open already keeps its place.
+const withTab = (tabs: readonly PanelTab[], tab: PanelTab): PanelTab[] =>
+  tabs.some(({ id }) => id === tab.id) ? tabs.map((item) => (item.id === tab.id ? tab : item)) : [...tabs, tab]
 
 // Holds the open tabs for everything inside it, scoped per pageKey so leaving a page hides its panel and returning restores it.
 // Nothing is persisted across reloads here (panel width lives in FilePanel via localStorage).
@@ -101,8 +96,9 @@ export function FilePanelProvider({
     if (!closed) return
     const had = returnFocus.current.get(closed.key)
     returnFocus.current.delete(closed.key)
-    // The button that shows the panel is not there while the panel is, so by now it is another one.
-    const target = had?.isConnected ? had : document.querySelector<HTMLElement>('[data-panel-show]')
+    // The button that shows the panel is not there while the panel is, so by now it is another one; with nothing left to show there is
+    // none, and the menu that opens the pages is next to it.
+    const target = had?.isConnected ? had : (document.querySelector<HTMLElement>('[data-panel-show]') ?? document.querySelector<HTMLElement>('[data-agent-pages]'))
     // Without scrolling: the conversation may have moved on since the panel was opened.
     target?.focus({ preventScroll: true })
   }, [closed])
@@ -115,35 +111,30 @@ export function FilePanelProvider({
 
   const openFile = useCallback(
     (file: PanelFile) =>
-      show(({ tabs, activeId }) => {
+      show(({ tabs }) => {
         const open = tabs.find((tab) => tab.id === file.rawURL)
-        return { tabs: withTab(tabs, { id: file.rawURL, kind: 'file', file, mode: open?.kind === 'file' ? open.mode : 'preview' }, activeId), activeId: file.rawURL }
+        return { tabs: withTab(tabs, { id: file.rawURL, kind: 'file', file, mode: open?.kind === 'file' ? open.mode : 'preview' }), activeId: file.rawURL }
       }),
     [show],
   )
 
   const openDrawing = useCallback(
     ({ id, name }: { id: string; name: string }) =>
-      show(({ tabs, activeId }) => {
+      show(({ tabs }) => {
         const tab: DrawingTab = { id: `drawing:${id}`, kind: 'drawing', drawingId: id, name }
-        return { tabs: withTab(tabs, tab, activeId), activeId: tab.id }
+        return { tabs: withTab(tabs, tab), activeId: tab.id }
       }),
     [show],
   )
 
   const openPage = useCallback(
     (page: PanelPageKind, address?: PanelPageAddress) =>
-      show(({ tabs, activeId }) => {
+      show(({ tabs }) => {
         const open = tabs.find((tab) => tab.id === page)
         const was = open?.kind === 'page' ? open : START
-        const tab: PageTab = { id: page, kind: 'page', address: address ?? was.address, visit: address ? was.visit + 1 : was.visit }
-        return { tabs: withTab(tabs, tab, activeId), activeId: page }
+        const tab: PageTab = { id: page, kind: 'page', address: address ?? was.address, visit: address ? was.visit + 1 : was.visit, opened: was.opened + 1 }
+        return { tabs: withTab(tabs, tab), activeId: page }
       }),
-    [show],
-  )
-
-  const openNew = useCallback(
-    () => show(({ tabs }) => ({ tabs: tabs.some((tab) => tab.kind === 'new') ? tabs : [...tabs, NEW_TAB], activeId: NEW_TAB.id })),
     [show],
   )
 
@@ -154,13 +145,13 @@ export function FilePanelProvider({
 
   const togglePanel = useCallback(() => {
     const page = latest.current[pageKey] ?? EMPTY_PAGE
-    if (page.tabs.length === 0) openNew()
-    else if (page.hidden) show(() => ({}))
+    if (page.tabs.length === 0) return
+    if (page.hidden) show(() => ({}))
     else {
       putAway()
       giveFocusBack()
     }
-  }, [pageKey, openNew, show, putAway, giveFocusBack])
+  }, [pageKey, show, putAway, giveFocusBack])
 
   const selectTab = useCallback(
     (id: string) => {
@@ -261,7 +252,6 @@ export function FilePanelProvider({
       dropDrawing,
       openDrawings,
       openPage,
-      openNew,
       selectTab,
       closeTab,
       closePanel,
@@ -278,7 +268,7 @@ export function FilePanelProvider({
       drawingSlot,
       setDrawingSlot,
     }),
-    [current.tabs, current.hidden, current.expanded, activeTab, agentPages, offers, focusRequest, openFile, openDrawing, dropDrawing, openDrawings, openPage, openNew, selectTab, closeTab, closePanel, togglePanel, putAway, setMode, setAddress, setDirty, isDirty, toggleExpanded, offerPages, pageSlot, drawingSlot],
+    [current.tabs, current.hidden, current.expanded, activeTab, agentPages, offers, focusRequest, openFile, openDrawing, dropDrawing, openDrawings, openPage, selectTab, closeTab, closePanel, togglePanel, putAway, setMode, setAddress, setDirty, isDirty, toggleExpanded, offerPages, pageSlot, drawingSlot],
   )
 
   return (
