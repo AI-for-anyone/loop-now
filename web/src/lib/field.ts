@@ -4,4 +4,4 @@ export const fieldClass =
 
 // A native select looks like an input, with a dropdown arrow drawn on the right.
 // The arrow icon is defined in select-chevron in the skin CSS (the data URI contains spaces, so it cannot go in a class name).
-export const selectClass = `${fieldClass}select-chevron h-9 appearance-none pr-9`
+export const selectClass = `${fieldClass} select-chevron h-9 appearance-none pr-9`
