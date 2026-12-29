@@ -198,6 +198,9 @@ func writeTemp(root *os.Root, data []byte, mode fs.FileMode) (string, stamp, err
 	if err == nil {
 		err = f.Chmod(mode)
 	}
+	if err == nil {
+		err = flush(f)
+	}
 	var info fs.FileInfo
 	if err == nil {
 		info, err = f.Stat()
