@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -237,6 +238,14 @@ func (s *Service) newWorkspace(plan workspacePlan, id uuid.UUID, number int64, t
 	return w
 }
 
+// taskLog is the server's log with the task's id on every line; nil without a log.
+func (s *Service) taskLog(id uuid.UUID) *slog.Logger {
+	if s.Log == nil {
+		return nil
+	}
+	return s.Log.With("task_id", id)
+}
+
 // preparedWorkspace is what preparing made: the worktree's base in git mode, the copy in copy mode.
 type preparedWorkspace struct {
 	git  *gitworkspace.Result
@@ -268,7 +277,7 @@ func (s *Service) prepareWorkspace(ctx context.Context, r taskmodel.Record) (*pr
 		return nil, errors.New("the recorded git workspace has no repository")
 	}
 	res, err := gitworkspace.Create(ctx, s.Source.git(), gitworkspace.Spec{Repository: g.Repository, Path: w.Path, Branch: g.Branch,
-		BaseBranch: g.BaseBranch, BranchGiven: r.WorkspaceBranchGiven})
+		BaseBranch: g.BaseBranch, BranchGiven: r.WorkspaceBranchGiven, Log: s.taskLog(r.View.Task.ID)})
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +377,7 @@ func (s *Service) cleanupWorkspace(ctx context.Context, id uuid.UUID) error {
 		return errors.New("the recorded git workspace has no repository; it is left alone")
 	}
 	git := s.Source.git()
-	st, err := gitworkspace.Inspect(ctx, git, w.Path, g.BaseBranch)
+	st, err := gitworkspace.Inspect(ctx, git, w.Path, g.BaseBranch, s.taskLog(id))
 	if err != nil {
 		return err
 	}
