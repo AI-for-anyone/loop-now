@@ -178,8 +178,9 @@ function RowMenu({
 
 // An Agent on the left side of a computer: its face, its name, and at the right one status, or its CLI's mark while there is nothing to
 // say. The status in words, and what it does now or did last, are in the tooltip and in the row's name for screen readers. The face has its
-// color only on the Agent that is shown. The ⋯ button takes the place of the status while the pointer is on the row, or the focus by
-// keyboard. The li is a row of a reorderable list (data-reorder-item, see app/sidebar-drag.ts).
+// color only while the Agent works, together with the spinner at the right; which Agent is shown is told by the row's ground alone. The ⋯
+// button takes the place of the status while the pointer is on the row, or the focus by keyboard. The li is a row of a reorderable list
+// (data-reorder-item, see app/sidebar-drag.ts).
 export function AgentRow({
   agent,
   scope,
@@ -228,7 +229,7 @@ export function AgentRow({
         {...handle}
         className={cn(sideRowClass(current), !current && (menuOpen ? 'bg-sidebar-hover' : 'group-hover/agent:bg-sidebar-hover'))}
       >
-        <AgentAvatar size="xs" id={agent.id} mood={agentMood(agent)} className={cn(!current && 'grayscale', !current && state.tone === 'rest' && 'opacity-75')} />
+        <AgentAvatar size="xs" id={agent.id} mood={agentMood(agent)} className={cn(state.tone !== 'busy' && 'grayscale', !current && state.tone === 'rest' && 'opacity-75')} />
         <RowName tone={state.tone} current={current}>
           <span className="min-w-0 truncate">{agent.name}</span>
           {agent.isManager && (

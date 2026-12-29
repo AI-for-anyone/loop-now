@@ -107,6 +107,23 @@ describe('Rows of Agents', () => {
     expect(link('loop-now-main').querySelector('[data-row-name]')).not.toHaveClass('font-semibold')
   })
 
+  it('the face has its color while the Agent works and is gray otherwise, whichever one is shown', async () => {
+    const works = { busy: true, activity: makeActivity({ state: 'busy' }) }
+    const rests = { busy: false, activity: makeActivity({ state: 'done', at, text: 'Merged.' }) }
+    const waits = { busy: false, activity: makeActivity({ state: 'waiting', kind: 'question', at }) }
+    const { state, client } = setup({ path: `/p/${project.name}/agents/${main.id}/chat`, agents: [{ ...toListItem(main), ...rests }, { ...toListItem(web), ...works }] })
+    await findProjectAgentsList()
+    const link = (name: string) => within(sidebar()).getByRole('link', { name: new RegExp(`^${name}`) })
+    const face = (name: string) => link(name).querySelector('[data-agent-face]')
+    expect(link('loop-now-main')).toHaveAttribute('aria-current', 'page')
+    expect(face('loop-now-main')).toHaveClass('grayscale')
+    expect(face('loop-now-web')).not.toHaveClass('grayscale')
+    state.agents = [{ ...toListItem(main), ...works }, { ...toListItem(web), ...waits }]
+    await client.invalidateQueries({ queryKey: ['agents'] })
+    await waitFor(() => expect(face('loop-now-main')).not.toHaveClass('grayscale'))
+    expect(face('loop-now-web')).toHaveClass('grayscale')
+  })
+
   it('a message to the person that was not read marks the row as new, with its first line', async () => {
     const note = makeInboxMessage({ from: agentParty(main), to: consoleParty, text: 'The release is out', whenBusy: null })
     const link = await row({}, {}, [note])
