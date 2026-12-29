@@ -1,11 +1,13 @@
-import { AlertTriangle, Ban, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Ban, ChevronDown, RefreshCw } from 'lucide-react'
+import { useId, useState, type ReactNode } from 'react'
 import type { Schemas } from '@/api/client'
 import { useRefreshRuntimeQuotas, useRuntimeQuotas } from '@/api/queries'
 import { RuntimeMark } from '@/components/runner-picker/RuntimeMark'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
-import { formatQuotaPercent, groupQuotaScopes, quotaAge, quotaLevel, visibleQuotas, type QuotaLevel, type RuntimeQuota, type RuntimeQuotaWindow } from '@/lib/quota'
+import { foldQuota, formatQuotaPercent, quotaAge, quotaLevel, visibleQuotas, type QuotaFold, type QuotaLevel, type RuntimeQuota, type RuntimeQuotaWindow } from '@/lib/quota'
 import { useRuntimeLookup, type RuntimeDefinition } from '@/lib/runtime'
+import { readIds, writeIds } from '@/lib/stored-ids'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 import { Card } from './StatsCards'
@@ -57,43 +59,32 @@ function reasonText(reason: NonNullable<RuntimeQuota['reason']>): string {
 
 const levelText = { empty: 'text-red-text', low: 'text-pink-text' } as const
 
-// The narrow 5-hour column has no room for a stamp: an icon, with its word for screen readers.
-function LevelIcon({ level }: { level: QuotaLevel }) {
-  if (level === 'ok') return null
-  const Icon = level === 'empty' ? Ban : AlertTriangle
-  return (
-    <span data-quota-level={level} title={level === 'empty' ? copy.depleted : copy.low} className="inline-flex shrink-0">
-      <Icon aria-hidden="true" className="size-3" />
-      <span className="sr-only">{level === 'empty' ? copy.depleted : copy.low}</span>
-    </span>
-  )
-}
-
-function StatusStamp({ level }: { level: QuotaLevel }) {
+// The mark of a limit that is low or used up; children, when given, says which limit it is about.
+function StatusStamp({ level, children }: { level: QuotaLevel; children?: ReactNode }) {
   if (level === 'ok') return null
   if (level === 'empty') {
     return (
       <span
         data-quota-level="empty"
-        className="inline-flex shrink-0 items-center gap-1 rounded-stamp bg-tint-red px-1.5 py-0.5 text-[11px] leading-none font-medium text-red-text ring-1 ring-red/25"
+        className="inline-flex max-w-full items-center gap-1 rounded-stamp bg-tint-red px-1.5 py-0.5 text-[11px] leading-none font-medium text-red-text ring-1 ring-red/25"
       >
         <Ban aria-hidden="true" className="size-3 shrink-0" />
-        {copy.depleted}
+        <span className="min-w-0">{children ?? copy.depleted}</span>
       </span>
     )
   }
   return (
     <span
       data-quota-level="low"
-      className="inline-flex shrink-0 items-center gap-1 rounded-stamp bg-tint-yellow px-1.5 py-0.5 text-[11px] leading-none font-medium text-pink-text ring-1 ring-attention/35"
+      className="inline-flex max-w-full items-center gap-1 rounded-stamp bg-tint-yellow px-1.5 py-0.5 text-[11px] leading-none font-medium text-pink-text ring-1 ring-attention/35"
     >
       <AlertTriangle aria-hidden="true" className="size-3 shrink-0" />
-      {copy.low}
+      <span className="min-w-0">{children ?? copy.low}</span>
     </span>
   )
 }
 
-function MeterBar({ pct, level, height = 'h-2' }: { pct: number; level: QuotaLevel; height?: string }) {
+function MeterBar({ pct, level, height }: { pct: number; level: QuotaLevel; height: string }) {
   return (
     <div
       aria-hidden="true"
@@ -108,6 +99,130 @@ function MeterBar({ pct, level, height = 'h-2' }: { pct: number; level: QuotaLev
           className={cn('h-full rounded-full transition-all', barFillClass(level))}
           style={{ width: `${Math.min(100, Math.max(pct, 2))}%` }}
         />
+      )}
+    </div>
+  )
+}
+
+// The CLIs the person has opened, kept in this browser.
+const OPENED_KEY = 'loop-now.quota-opened'
+
+// Every limit of every CLI sits in this grid, so all bars start at the same place and stay there when a CLI is opened. On a narrow card a
+// limit takes two rows: its name and figure, then its bar and when it resets.
+const GRID =
+  'grid grid-cols-[minmax(0,1fr)_auto_1.75rem] items-center gap-x-2 gap-y-1.5 @[620px]:grid-cols-[10.5rem_11.5rem_minmax(0,1fr)_8.5rem_1.75rem] @[620px]:gap-x-3'
+
+function LimitLine({ name, window, nowMs, head = false, action }: { name: ReactNode; window: RuntimeQuotaWindow; nowMs: number; head?: boolean; action?: ReactNode }) {
+  const pct = formatQuotaPercent(window.remainingPercent)
+  const level = quotaLevel(window.remainingPercent)
+  return (
+    <div className={GRID}>
+      {name && <div className="min-w-0">{name}</div>}
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] tabular-nums @[620px]:col-span-1 @[620px]:col-start-2 @[620px]:justify-start @[620px]:pl-0',
+          name ? 'justify-end' : 'col-span-2 pl-7',
+        )}
+      >
+        <span className={cn(head ? 'font-semibold' : 'font-medium', level === 'ok' ? (head ? 'text-ink' : 'text-ink-700') : levelText[level])}>{windowLabel(window)}</span>
+        <StatusStamp level={level} />
+      </div>
+      <div className="col-start-1 row-start-2 min-w-0 pl-7 @[620px]:col-start-3 @[620px]:row-start-1 @[620px]:pl-0">
+        <MeterBar pct={pct} level={level} height={head ? 'h-2' : 'h-1.5'} />
+      </div>
+      <span className="col-span-2 row-start-2 min-w-[7.5rem] text-right text-[12px] whitespace-nowrap text-ink-500 tabular-nums @[620px]:col-span-1 @[620px]:col-start-4 @[620px]:row-start-1 @[620px]:min-w-0">
+        {formatReset(window.resetsAt, window.period, nowMs)}
+      </span>
+      {action && <div className="col-start-3 row-start-1 @[620px]:col-start-5">{action}</div>}
+    </div>
+  )
+}
+
+// Small type under a limit, starting where its figure starts.
+const UNDER = 'pl-7 @[620px]:pl-[11.25rem]'
+
+// What a folded limit is called on the folded line: a week goes by the models it covers, any other by its period too.
+function foldedName(window: RuntimeQuotaWindow): string {
+  const period = copy.periods[window.period]
+  if (window.scope === null) return period
+  return window.period === 'week' ? window.scope : copy.foldedName(window.scope, period)
+}
+
+function FoldedAlerts({ folded }: { folded: QuotaFold['folded'] }) {
+  return folded.flatMap((group) =>
+    group.windows.map((window, i) => {
+      const level = quotaLevel(window.remainingPercent)
+      if (level === 'ok') return null
+      const name = foldedName(window)
+      return (
+        <StatusStamp key={`${group.scope}:${i}`} level={level}>
+          {level === 'empty' ? copy.foldedDepleted(name) : copy.foldedLow(name, formatQuotaPercent(window.remainingPercent))}
+        </StatusStamp>
+      )
+    }),
+  )
+}
+
+// One CLI: a line with its week, and an arrow for everything else when there is more.
+function QuotaEntry({ def, fold, open, onToggle, nowMs }: { def: RuntimeDefinition; fold: QuotaFold; open: boolean; onToggle: () => void; nowMs: number }) {
+  const restId = useId()
+  const { head, folded } = fold
+  const alerts = !open && folded.some((group) => group.windows.some((w) => quotaLevel(w.remainingPercent) !== 'ok'))
+  return (
+    <div className="flex flex-col gap-1.5">
+      <LimitLine
+        head
+        name={
+          <span className="flex items-center gap-2">
+            <RuntimeMark runtime={def} className="size-5 shrink-0" />
+            <span className="truncate text-[14px] font-semibold text-ink">{def.name}</span>
+          </span>
+        }
+        window={head}
+        nowMs={nowMs}
+        action={
+          folded.length > 0 && (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={open ? restId : undefined}
+              aria-label={copy.more(def.name)}
+              title={copy.more(def.name)}
+              onClick={onToggle}
+              className="relative flex size-7 items-center justify-center rounded-input text-ink-500 after:absolute after:-inset-1.5 hover:bg-surface-subtle hover:text-ink"
+            >
+              <ChevronDown aria-hidden="true" className={cn('size-4 transition-transform', open && 'rotate-180')} />
+            </button>
+          )
+        }
+      />
+      {(head.scope !== null || alerts) && (
+        <div className={cn(UNDER, 'flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-500')}>
+          {head.scope !== null && <span>{head.scope}</span>}
+          {alerts && <FoldedAlerts folded={folded} />}
+        </div>
+      )}
+      {open && folded.length > 0 && (
+        <div id={restId} className="flex flex-col gap-3 pb-1">
+          {folded.map((group) => {
+            const own = group.scope === head.scope
+            const detail = group.detail && <p className={cn(UNDER, 'text-[11.5px] leading-snug [overflow-wrap:anywhere] text-ink-500')}>{group.detail}</p>
+            return (
+              <div key={group.scope ?? '__all__'} className="flex flex-col gap-2">
+                {own && detail}
+                {group.windows.map((window, i) => (
+                  <LimitLine
+                    key={i}
+                    name={!own && i === 0 && <span className="block pl-7 text-[13px] leading-snug font-medium text-ink-700">{group.scope ?? copy.allModels}</span>}
+                    window={window}
+                    nowMs={nowMs}
+                  />
+                ))}
+                {!own && detail}
+              </div>
+            )
+          })}
+        </div>
       )}
     </div>
   )
@@ -135,13 +250,19 @@ function fallbackDefinition(id: Schemas['AgentRuntime'], name: string): RuntimeD
   }
 }
 
-// Local CLI plan remaining card on the Stats first tab (Variant A: structured list rows).
+// Local CLI plan remaining card on the Stats first tab: one line for each CLI, the rest folded.
 // Only mounted while the first tab is active so GET /runtime-quotas is never called in the background.
 export function RuntimeQuotasCard({ hideWhenEmpty = false }: { hideWhenEmpty?: boolean }) {
   const quotas = useRuntimeQuotas(true)
   const refresh = useRefreshRuntimeQuotas()
   const lookup = useRuntimeLookup()
   const now = useNow(30_000)
+  const [opened, setOpened] = useState(() => readIds(OPENED_KEY) ?? [])
+  const toggle = (runtime: string) => {
+    const next = opened.includes(runtime) ? opened.filter((id) => id !== runtime) : [...opened, runtime]
+    setOpened(next)
+    writeIds(OPENED_KEY, next)
+  }
 
   const visible = visibleQuotas(quotas.data?.quotas)
   if (hideWhenEmpty && visible.length === 0) return null
@@ -190,13 +311,12 @@ export function RuntimeQuotasCard({ hideWhenEmpty = false }: { hideWhenEmpty?: b
       ) : visible.length === 0 ? (
         <p className="py-1 text-[13px] text-ink-500">{copy.empty}</p>
       ) : (
-        <div className="divide-y divide-hairline">
+        <div className="@container divide-y divide-hairline">
           {visible.map((q) => {
             const def = lookup.get(q.runtime) ?? fallbackDefinition(q.runtime, lookup.name(q.runtime))
-            const rows = groupQuotaScopes(q.windows)
-            const hasFigures = rows.length > 0
+            const fold = foldQuota(q.windows)
 
-            if (!hasFigures) {
+            if (!fold) {
               return (
                 <div
                   key={q.runtime}
@@ -213,8 +333,6 @@ export function RuntimeQuotasCard({ hideWhenEmpty = false }: { hideWhenEmpty?: b
               )
             }
 
-            const allScoped = rows.every((r) => r.scope !== null)
-
             return (
               <div key={q.runtime} className="flex flex-col gap-2.5 py-3 first:pt-1 last:pb-1">
                 {q.reason === 'read_failed' && q.readAt && (
@@ -223,111 +341,7 @@ export function RuntimeQuotasCard({ hideWhenEmpty = false }: { hideWhenEmpty?: b
                     <span>{copy.readFailedStale(quotaAge(q.readAt, now))}</span>
                   </p>
                 )}
-                {rows.map((row, idx) => {
-                  const isFirst = idx === 0
-                  const showCliHeaderOnTop = isFirst && allScoped
-                  const isIndentedScope = row.scope !== null
-                  const mainWins = [row.week, row.month, ...row.other].filter((w) => w !== null)
-                  const fivePct = row.fiveHours ? formatQuotaPercent(row.fiveHours.remainingPercent) : null
-                  const fiveLevel = row.fiveHours ? quotaLevel(row.fiveHours.remainingPercent) : 'ok'
-
-                  return (
-                    <div key={row.scope ?? '__all__'} className="flex flex-col gap-2">
-                      {showCliHeaderOnTop && (
-                        <div className="flex items-center gap-2">
-                          <RuntimeMark runtime={def} className="size-5 shrink-0" />
-                          <span className="text-[14px] font-semibold text-ink">{def.name}</span>
-                        </div>
-                      )}
-                      <div className="grid grid-cols-1 items-center sm:grid-cols-[190px_minmax(0,1fr)_220px] sm:gap-x-4">
-                        {/* Left: CLI or scope name */}
-                        <div
-                          className={cn(
-                            'flex min-w-0 items-center gap-2 self-stretch',
-                            isIndentedScope && 'ml-2 border-l-2 border-hairline pl-3',
-                          )}
-                        >
-                          {isFirst && !showCliHeaderOnTop && (
-                            <RuntimeMark runtime={def} className="size-5 shrink-0" />
-                          )}
-                          <span
-                            className={cn(
-                              'truncate leading-snug',
-                              row.scope ? 'text-[13px] font-medium text-ink-700' : 'text-[14px] font-semibold text-ink',
-                            )}
-                          >
-                            {row.scope ?? def.name}
-                          </span>
-                        </div>
-
-                        {/* The CLI's words on what the scope covers, in full: a line of its own, under the name on a phone and under
-                            the bars on a wide page */}
-                        {row.detail && (
-                          <p
-                            className={cn(
-                              'min-w-0 pt-1 text-[11.5px] leading-snug [overflow-wrap:anywhere] text-ink-500 sm:order-last sm:col-span-3',
-                              isIndentedScope && 'ml-2 border-l-2 border-hairline pl-3',
-                            )}
-                          >
-                            {row.detail}
-                          </p>
-                        )}
-
-                        {/* Middle: Weekly (or month/other) remaining */}
-                        <div className="mt-2 flex min-w-0 flex-col gap-2 sm:mt-0">
-                          {mainWins.map((win, i) => {
-                            const level = quotaLevel(win.remainingPercent)
-                            return (
-                              <div key={i} className="flex min-w-0 flex-col gap-1">
-                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] tabular-nums">
-                                  <span className={cn('font-semibold', level === 'ok' ? 'text-ink' : levelText[level])}>{windowLabel(win)}</span>
-                                  <StatusStamp level={level} />
-                                  {win.resetsAt && (
-                                    <span className="ml-auto text-[12px] text-ink-500">{formatReset(win.resetsAt, win.period, now)}</span>
-                                  )}
-                                </div>
-                                <MeterBar pct={formatQuotaPercent(win.remainingPercent)} level={level} />
-                              </div>
-                            )
-                          })}
-                          {mainWins.length === 0 && <span className="text-[12.5px] text-ink-500">{t.stats.none}</span>}
-                        </div>
-
-                        {/* Right: 5-hour remaining */}
-                        <div
-                          className={cn(
-                            'mt-2 min-w-0 flex-col gap-1 sm:mt-0 sm:flex sm:border-l sm:border-hairline sm:pl-4',
-                            row.fiveHours ? 'flex' : 'hidden',
-                          )}
-                        >
-                          {row.fiveHours && fivePct !== null ? (
-                            <>
-                              <div className="flex items-center justify-between gap-2 text-[12.5px] tabular-nums">
-                                <span
-                                  className={cn(
-                                    'inline-flex items-center gap-1 font-medium',
-                                    fiveLevel === 'ok' ? 'text-ink-700' : levelText[fiveLevel],
-                                  )}
-                                >
-                                  <LevelIcon level={fiveLevel} />
-                                  {windowLabel(row.fiveHours)}
-                                </span>
-                                {row.fiveHours.resetsAt && (
-                                  <span className="text-[11.5px] text-ink-500">
-                                    {formatReset(row.fiveHours.resetsAt, 'five_hours', now)}
-                                  </span>
-                                )}
-                              </div>
-                              <MeterBar pct={fivePct} level={fiveLevel} height="h-1.5" />
-                            </>
-                          ) : (
-                            <span className="text-[12px] text-ink-500">{t.stats.none}</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )
-                })}
+                <QuotaEntry def={def} fold={fold} open={opened.includes(q.runtime)} onToggle={() => toggle(q.runtime)} nowMs={now} />
               </div>
             )
           })}
