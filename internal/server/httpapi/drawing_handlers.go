@@ -1,11 +1,14 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/buildinfo"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/auth"
@@ -149,17 +152,56 @@ func (s *Server) changeDrawing(w http.ResponseWriter, r *http.Request, id uuid.U
 	return nil
 }
 
-// getDrawingPicture is GET /drawings/{drawingId}/picture.svg. No picture can be made yet.
+// getDrawingPicture is GET /drawings/{drawingId}/picture.svg. It is made anew for each request that has none yet: a browser
+// keeps it by its ETag, the drawing's revision, and also the version of Loop Now, which may draw differently.
 func (s *Server) getDrawingPicture(w http.ResponseWriter, r *http.Request, id uuid.UUID) error {
-	switch r.URL.Query().Get("theme") {
-	case "", "light", "dark":
+	theme := r.URL.Query().Get("theme")
+	switch theme {
+	case "":
+		theme = "light"
+	case "light", "dark":
 	default:
 		return apperr.Invalid("theme", "Must be light or dark.")
 	}
-	if _, _, err := s.Drawings.Get(r.Context(), id); err != nil {
+	if s.DrawingActions == nil {
+		return errNoDrawings
+	}
+	d, revision, err := s.Drawings.Get(r.Context(), id)
+	if err != nil {
 		return err
 	}
-	return &apperr.Error{Status: http.StatusInternalServerError, Code: apperr.CodeInternal, Message: "Pictures of drawings cannot be made yet."}
+	tag := func(revision int64) string { return fmt.Sprintf(`"%d-%s-%s"`, revision, theme, buildinfo.Version()) }
+	h := w.Header()
+	head := func(tag string) {
+		h.Set("Content-Type", "image/svg+xml")
+		h.Set("ETag", tag)
+		h.Set("Cache-Control", "private, no-cache")
+		h.Set("Content-Security-Policy", DrawingFilePolicy)
+		h.Set("X-Content-Type-Options", "nosniff")
+	}
+	if now := tag(revision); d.Readable && hasTag(r.Header.Get("If-None-Match"), now) {
+		head(now)
+		w.WriteHeader(http.StatusNotModified)
+		return nil
+	}
+	svg, revision, err := s.DrawingActions.SVG(r.Context(), id, theme == "dark")
+	if err != nil {
+		return err
+	}
+	head(tag(revision))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(svg)
+	return nil
+}
+
+// hasTag reports whether an If-None-Match header names an ETag.
+func hasTag(header, tag string) bool {
+	for one := range strings.SplitSeq(header, ",") {
+		if one = strings.TrimSpace(one); one == "*" || strings.TrimPrefix(one, "W/") == tag {
+			return true
+		}
+	}
+	return false
 }
 
 // getDrawingFile is GET /drawings/{drawingId}/files/{fileId}.
