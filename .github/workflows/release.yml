@@ -342,9 +342,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: node scripts/notarize.js not-waiting "$VERSION"
       # With the zip target rather than --dir: electron-builder writes Resources/app-update.yml (the update feed electron-updater reads)
-      # only when it packs for a dmg or zip target. This zip holds the app before notarization; the next step makes the final one.
+      # only when it packs for a dmg or zip target. This zip holds the app before notarization; the next step makes the final one, so this one
+      # is not compressed: that took 3 minutes.
       - name: sign the app
         if: ${{ !inputs.pick_up && steps.signing.outputs.enabled == 'true' }}
+        env:
+          ELECTRON_BUILDER_COMPRESSION_LEVEL: 0
         run: node_modules/.bin/electron-builder --config electron-builder.config.js --mac zip --arm64 --publish never
       - name: notarize, and make the DMG and the zip
         id: notarize
