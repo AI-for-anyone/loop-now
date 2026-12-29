@@ -45,18 +45,24 @@ type Tool struct {
 	check func() *jsonschema.Schema // what Parse checks the input with
 }
 
-// object is the schema of an object with these properties. With strict it takes no others, which the model need not be
-// told: Parse says so when it matters.
-func object(strict bool, props string, required ...string) string {
+// What the schema of an object says of a property it does not name.
+const (
+	// unsaid: the model need not be told that a tool takes no others; Parse says so when it matters.
+	unsaid = ""
+	// taken: the model is told of most fields of an element in a sentence, not in the schema. A CLI that checks a call
+	// against the schema before it passes it on refuses them unless the schema says that there are more (agy 1.5.20).
+	taken   = `, "additionalProperties": true`
+	refused = `, "additionalProperties": false`
+)
+
+// object is the schema of an object with these properties; others is what it says of any other.
+func object(others, props string, required ...string) string {
 	s := `{"type": "object", "properties": {` + props + `}`
 	if len(required) > 0 {
 		req, _ := json.Marshal(required)
 		s += `, "required": ` + string(req)
 	}
-	if strict {
-		s += `, "additionalProperties": false`
-	}
-	return s + `}`
+	return s + others + `}`
 }
 
 // field is one field of an element.
@@ -92,7 +98,7 @@ var elementFields = []field{
 	{name: "text", told: `{"type": "string", "description": "Of type text"}`},
 	{name: "start", told: `{"type": "string", "description": "Arrow: id of the shape it starts from"}`},
 	{name: "end", told: `{"type": "string"}`},
-	{name: "strokeColor", also: "(such as #1971c2)", check: `{"type": "string"}`},
+	{name: "strokeColor", also: "(#1971c2)", check: `{"type": "string"}`},
 	{name: "backgroundColor", check: `{"type": "string"}`},
 	{name: "points", also: "(line or arrow: [x, y] pairs from its x and y, the first [0, 0])",
 		check: `{"type": "array", "minItems": 2, "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": ` + coordinate + `}}`},
@@ -126,13 +132,13 @@ func toldElements() string {
 		}
 	}
 	said, _ := json.Marshal("More fields: " + strings.Join(others, ", "))
-	return elementList(false, "type", func(f field) string { return f.told }, `"description": `+string(said))
+	return elementList(taken, "type", func(f field) string { return f.told }, `"description": `+string(said))
 }
 
-func addedElements() string { return elementList(true, "type", field.checked) }
+func addedElements() string { return elementList(refused, "type", field.checked, `"minItems": 1`) }
 
 func updatedElements() string {
-	return elementList(true, "id", func(f field) string {
+	return elementList(refused, "id", func(f field) string {
 		switch {
 		case f.adding:
 			return ""
@@ -140,7 +146,7 @@ func updatedElements() string {
 			return canLetGo
 		}
 		return f.checked()
-	})
+	}, `"minItems": 1`)
 }
 
 func (f field) checked() string {
@@ -150,22 +156,22 @@ func (f field) checked() string {
 	return f.told
 }
 
-// elementList is the schema of a list of elements with the fields of which schema gives one, and with more about it.
-func elementList(strict bool, required string, schema func(field) string, more ...string) string {
+// elementList is the schema of a list of elements: about says more of the list, schema gives a field's schema or "" to
+// leave the field out, and others is what an element's schema says of the fields left out.
+func elementList(others, required string, schema func(field) string, about string) string {
 	var props []string
 	for _, f := range elementFields {
 		if s := schema(f); s != "" {
 			props = append(props, `"`+f.name+`": `+s)
 		}
 	}
-	about := append([]string{`"type": "array", "minItems": 1`}, more...)
-	return `{` + strings.Join(append(about, `"items": `+object(strict, strings.Join(props, ", "), required)), ", ") + `}`
+	return `{"type": "array", ` + about + `, "items": ` + object(others, strings.Join(props, ", "), required) + `}`
 }
 
 const (
 	drawing = `"drawing": {"type": "string", "description": "id or name"}`
 	name    = `"name": {"type": "string"}`
-	mermaid = `"mermaid": {"type": "string", "description": "Mermaid source, without code fences"}`
+	mermaid = `"mermaid": {"type": "string", "description": "Source, without code fences"}`
 	layer   = `"layer": {"type": "string", "enum": ["top", "bottom"], "description": "bottom: behind the others"}`
 )
 
@@ -181,11 +187,11 @@ func newTool(toolName string, changes bool, description string, in input) Tool {
 		in.checked = in.told
 	}
 	var told bytes.Buffer
-	if err := json.Compact(&told, []byte(object(false, in.told, in.required...))); err != nil {
+	if err := json.Compact(&told, []byte(object(unsaid, in.told, in.required...))); err != nil {
 		panic("drawingtools: bad schema of " + toolName + ": " + err.Error())
 	}
 	return Tool{Name: toolName, Description: description, InputSchema: told.Bytes(), Changes: changes, check: sync.OnceValue(func() *jsonschema.Schema {
-		doc, err := jsonschema.UnmarshalJSON(strings.NewReader(object(true, in.checked, in.required...)))
+		doc, err := jsonschema.UnmarshalJSON(strings.NewReader(object(refused, in.checked, in.required...)))
 		if err != nil {
 			panic("drawingtools: bad schema of " + toolName + ": " + err.Error())
 		}
@@ -198,13 +204,13 @@ func newTool(toolName string, changes bool, description string, in input) Tool {
 }
 
 var tools = []Tool{
-	newTool(ListDrawings, false, "List the project's drawings, last changed first, and which one the person has open beside this conversation.", input{}),
+	newTool(ListDrawings, false, "List the project's drawings, last changed first, and which one the person has open beside this chat.", input{}),
 	newTool(CreateDrawing, true, "Make a drawing, empty or with elements or mermaid.", input{
-		told:     name + `, "elements": {"type": "array", "items": {"type": "object", "properties": {"type": {"type": "string"}}}, "description": "As in add_elements"}, ` + mermaid,
+		told:     name + `, "elements": {"type": "array", "items": ` + object(taken, `"type": {"type": "string"}`) + `, "description": "As in add_elements"}, ` + mermaid,
 		checked:  name + `, "elements": ` + addedElements() + `, ` + mermaid,
 		required: []string{"name"},
 	}),
-	newTool(GetDrawing, false, "Read a drawing: its elements, their bounds, and what others changed since you last changed it. Do it before you change one that was there already.",
+	newTool(GetDrawing, false, "Read a drawing: its elements, their bounds, and what others changed since you last did. Do it before you change one that was there already.",
 		input{told: drawing, required: []string{"drawing"}}),
 	newTool(AddElements, true, "Add elements; later ones lie on top. Pixels, x to the right, y down. A shape without a size fits its label. "+
 		"An arrow with start and end needs no x, y or points. Leave 100 px between connected shapes, 200 when the arrow has a label. "+
@@ -213,13 +219,13 @@ var tools = []Tool{
 		checked:  drawing + `, "elements": ` + addedElements() + `, ` + layer,
 		required: []string{"drawing", "elements"},
 	}),
-	newTool(AddMermaid, true, "Add a Mermaid diagram as shapes, laid out for you: the easiest way to a large flowchart, sequence, class, ER, state or gantt diagram.", input{
+	newTool(AddMermaid, true, "Add a Mermaid diagram as shapes, laid out for you: easiest for a large flowchart, sequence, class, ER, state or gantt diagram.", input{
 		told:     drawing + `, ` + mermaid + `, "x": {"type": "number", "description": "Default: right of what is there"}, "y": {"type": "number"}`,
 		checked:  drawing + `, ` + mermaid + `, "x": ` + coordinate + `, "y": ` + coordinate,
 		required: []string{"drawing", "mermaid"},
 	}),
 	newTool(UpdateElements, true, "Change elements. Labels and attached arrows follow their shape, what is in a frame follows the frame.", input{
-		told: drawing + `, "updates": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}, ` +
+		told: drawing + `, "updates": {"type": "array", "items": ` + object(taken, `"id": {"type": "string"}`, "id") + `, ` +
 			`"description": "Each its id and only what changes, as in add_elements; start or end \"\" lets an arrow go. type, elbowed and children cannot change"}`,
 		checked:  drawing + `, "updates": ` + updatedElements(),
 		required: []string{"drawing", "updates"},
