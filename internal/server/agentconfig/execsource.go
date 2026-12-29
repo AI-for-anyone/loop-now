@@ -142,7 +142,7 @@ func (s *Service) ExecutionSnapshot(ctx context.Context, agentID uuid.UUID) (Sna
 		CLIPayloads: map[string]clitemplate.Payload{}}
 	// A model its runtime's CLI does not list (not installed, not logged in to that provider, or left out for long) is
 	// a *modelcatalog.NotListedError.
-	level, err := s.Models.Snapshot().ResolveThinking(a.ModelProvider, a.ModelID, a.ThinkingLevel)
+	level, err := s.Models.Snapshot().RunThinking(a.ModelProvider, a.ModelID, a.ThinkingLevel)
 	if err != nil {
 		return Snapshot{}, err
 	}

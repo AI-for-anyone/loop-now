@@ -97,6 +97,9 @@ export const runtime = {
     search: '搜索模型',
     searchGrouped: '搜索提供方或模型',
     models: '模型',
+    // The two groups of a list that has both (Claude Code): the names that move on by themselves, and the versions that stay.
+    sections: { latest: { name: '最新版', note: '出了新的会自动换' }, version: { name: '指定版本', note: '一直用这一个' } },
+    now: (version: string) => `现在是 ${version}`,
     empty: '没有匹配的模型',
     loading: '正在读取模型…',
     more: (count: number) => `还有 ${count} 个匹配的模型，再多输几个字缩小范围`,

@@ -7,10 +7,10 @@ import (
 )
 
 // localSources are the model providers a runtime brings itself, by runtime id, as they are before the CLI was asked:
-// Claude Code's are fixed; Codex's, Grok's and Antigravity's are empty, and Pi has none, until Registry.SetLocalProviders
-// gives the models the local CLI lists.
+// Claude Code's are the names every version of it takes; Codex's, Grok's and Antigravity's are empty, and Pi has none,
+// until Registry.SetLocalProviders gives the models the local CLI lists.
 var localSources = map[string]func() []Provider{
-	agentruntime.ClaudeCode:  func() []Provider { return []Provider{ClaudeCodeProvider()} },
+	agentruntime.ClaudeCode:  func() []Provider { return []Provider{ClaudeCodeProvider(nil)} },
 	agentruntime.Codex:       func() []Provider { return []Provider{CodexProvider(nil)} },
 	agentruntime.Grok:        func() []Provider { return []Provider{GrokProvider(nil)} },
 	agentruntime.Antigravity: func() []Provider { return []Provider{AntigravityProvider(nil)} },

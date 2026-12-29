@@ -298,6 +298,32 @@ describe('runner picker', () => {
     expect(rail.className).toContain('sm:flex-col')
   })
 
+  it('Claude Code lists the names that follow the newest version and the versions that stay, each under its heading; arrows pass the headings, and a search leaves out one with nothing under it', async () => {
+    useCatalog()
+    const following = (id: string, name: string, version: string): Model => ({ ...model(id, `${name} (latest)`, claudeLevels), followsLatest: { now: { id: `claude-${id}-${version.replace('.', '-')}`, name: `${name} ${version}` } } })
+    const listed = [following('opus', 'Claude Opus', '5.6'), following('haiku', 'Claude Haiku', '5.5'), model('claude-opus-5-6', 'Claude Opus 5.6', claudeLevels), model('claude-opus-5-5', 'Claude Opus 5.5', claudeLevels)]
+    server.use(http.get(apiUrl('/model-providers/claude-code/models'), () => HttpResponse.json({ providerId: 'claude-code', models: listed })))
+    const user = userEvent.setup()
+    renderWithQuery(<Picker initial={{ provider: 'claude-code', modelId: 'haiku' }} />)
+    const latest = await screen.findByRole('group', { name: 'Latest moves to new versions by itself' })
+    const versions = screen.getByRole('group', { name: 'Fixed version stays on the one you pick' })
+    expect(within(latest).getAllByRole('treeitem').map((row) => row.textContent)).toEqual(['Claude Opusnow 5.6200K', 'Claude Haikunow 5.5200K'])
+    // A version's id is not repeated beside its name; it is in the tooltip.
+    expect(within(versions).getAllByRole('treeitem').map((row) => row.textContent)).toEqual(['Claude Opus 5.6200K', 'Claude Opus 5.5200K'])
+    expect(within(versions).getAllByRole('treeitem')[1]).toHaveAttribute('title', 'Claude Opus 5.5 (claude-opus-5-5)')
+
+    const search = modelSearch(document.body)
+    await user.click(search)
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(shown()).toBe('claude-code/claude-opus-5-6 default')
+    await user.keyboard('{ArrowUp}{Enter}')
+    expect(shown()).toBe('claude-code/haiku default')
+    await user.type(search, '5.5')
+    expect(screen.queryByRole('group', { name: /^Latest/ })).toBeNull()
+    await user.keyboard('{Enter}')
+    expect(shown()).toBe('claude-code/claude-opus-5-5 default')
+  })
+
   it('right at the end of the search goes to the chosen thinking level, not to Default', async () => {
     useCatalog()
     const user = userEvent.setup()

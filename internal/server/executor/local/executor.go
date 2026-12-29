@@ -141,6 +141,7 @@ type Executor struct {
 	sessionCache sync.Map     // session file path -> sessionMeta (for the /resume list)
 	acpLogins    sync.Map     // ACP runtime id -> its last login conclusion (acpcli.LoggedIn, LoggedOut or Unknown)
 	piLogin      atomic.Value // Pi's last login conclusion (acpcli.LoggedIn or LoggedOut), a string
+	claudeSizes  claudeSizes  // the context windows of Claude Code's models, asked once per version of the CLI
 	o            Options
 	src          Source
 	tmpl         *clitemplate.Catalog

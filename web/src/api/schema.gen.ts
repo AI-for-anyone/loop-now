@@ -230,9 +230,10 @@ export interface paths {
         };
         /**
          * The model providers of the runtimes, as their CLIs on this computer list them
-         * @description Each runtime's providers and models, read from its CLI on this computer for its own login: Claude Code's fixed
-         *     aliases; the providers and models the Pi, Codex, Grok and Antigravity installed here list (re-read in the
-         *     background; a model a CLI listed before and leaves out for a while is kept, see RunErrorCode model_not_listed);
+         * @description Each runtime's providers and models, read from its CLI on this computer for its own login: the providers and
+         *     models the Pi, Claude Code, Codex, Grok and Antigravity installed here list (re-read in the background; a model
+         *     a CLI listed before and leaves out for a while is kept, see RunErrorCode model_not_listed). Claude Code's always
+         *     have the four names that move on to the newest version by themselves (Model.followsLatest);
          *     one default model for each local ACP command. A runtime that is not installed, or not logged in, lists none.
          *     There is no version number or push event; the console reads it again after the runtimes change.
          *     With include=models, every provider also carries its models, so a picker can search all models at once.
@@ -5451,7 +5452,7 @@ export interface components {
          *     - runtime_start_failed: the runtime's CLI exited before the first turn started, or timed out while starting (the message includes the version and the tail of the error output)
          *     - runtime_exited: the runtime's CLI process exited unexpectedly during this turn
          *     - runtime_error: the runtime's CLI reported that this turn ended with an error (such as the usage limit being used up)
-         *     - model_not_listed: the turn did not start because the Agent's model, or its thinking level, is not in its runtime's model list: the runtime's CLI (such as Pi, Codex or Antigravity) does not list it now and has not listed it lately. A model the CLI listed before and leaves out for a while is kept and still runs. The message names the runtime and the model; try again shortly or choose another model
+         *     - model_not_listed: the turn did not start because the Agent's model, or its thinking level, is not in its runtime's model list: the runtime's CLI (such as Pi, Codex or Antigravity) does not list it now and has not listed it lately, or Claude Code would run another version in its place. A model the CLI listed before and leaves out for a while is kept and still runs. The message names the runtime and the model; try again shortly or choose another model
          * @enum {string}
          */
         RunErrorCode: "credential_unavailable" | "cli_install_failed" | "workspace_sync_failed" | "session_missing" | "pi_start_failed" | "pi_exited" | "pi_error" | "internal_error" | "plugin_blocked" | "image_unsupported" | "runtime_unavailable" | "runtime_login_required" | "runtime_start_failed" | "runtime_exited" | "runtime_error" | "model_not_listed";
@@ -6360,9 +6361,26 @@ export interface components {
             serviceTiers?: components["schemas"]["ModelServiceTier"][];
             /** @description The speed a message runs at when the Agent has none chosen (serviceTier null), given together with serviceTiers; the one in the person's own Codex settings when the model has it, else default. It follows those settings as the model list is read again. */
             defaultServiceTier?: components["schemas"]["CodexServiceTier"];
+            /**
+             * @description Present only on a model that is a name for its family's newest version (such as Claude Code's opus): it moves
+             *     on by itself when the runtime's CLI has a newer one. Absent on every other model, which stays the version it
+             *     is. A provider that has both lists the names first. now is the version it stands for at present, null when
+             *     the CLI does not say; its id is usually also the id of a model of its own in the same list.
+             */
+            followsLatest?: {
+                now: components["schemas"]["ModelVersion"] | null;
+            };
+            /** @description The model's context window in tokens; 0 when it is not known (most CLIs do not list it) */
             contextWindow: number;
+            /** @description The most tokens one answer can have; 0 when it is not known */
             maxTokens: number;
             input: string[];
+        };
+        ModelVersion: {
+            /** @description The version's own id, such as claude-opus-5-6 */
+            id: string;
+            /** @description Its name, such as Claude Opus 5.6 */
+            name: string;
         };
         CliName: string;
         CliTemplateField: {

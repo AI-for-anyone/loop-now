@@ -148,6 +148,19 @@ type Model struct {
 	// ServiceTiers and DefaultServiceTier are given together, for a model with faster speeds than Standard.
 	ServiceTiers       []ModelServiceTier `json:"serviceTiers,omitempty"`
 	DefaultServiceTier string             `json:"defaultServiceTier,omitempty"`
+	// FollowsLatest is set for a name that moves on to its family's newest version by itself.
+	FollowsLatest *ModelFollowsLatest `json:"followsLatest,omitempty"`
+}
+
+// ModelFollowsLatest mirrors Model.followsLatest: Now is the version the name stands for, nil when the CLI does not say.
+type ModelFollowsLatest struct {
+	Now *ModelVersion `json:"now"`
+}
+
+// ModelVersion mirrors the ModelVersion schema.
+type ModelVersion struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // ModelServiceTier mirrors the ModelServiceTier schema.

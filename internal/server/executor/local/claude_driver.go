@@ -24,6 +24,7 @@ import (
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/ccstream"
 	"loop-now/internal/server/executor/local/runturn"
+	"loop-now/internal/server/modelcatalog"
 	"loop-now/internal/server/store"
 )
 
@@ -130,8 +131,12 @@ func (claudeDriver) switchModel(ctx context.Context, p *proc, from *modelChoice,
 		return errors.New("not a Claude Code process")
 	}
 	if from.model != snap.ModelID {
-		if err := cp.SetModel(ctx, snap.ModelID); err != nil {
+		runs, err := cp.SetModel(ctx, snap.ModelID)
+		if err != nil {
 			return err
+		}
+		if !modelcatalog.SameClaudeVersion(snap.ModelID, runs) {
+			return claudeOtherVersion(snap.ModelID, runs)
 		}
 	}
 	if effort := claudeEffort(snap); effort != claudeLevelEffort(from.thinking) {
@@ -718,7 +723,35 @@ func (claudeDriver) savedSession(p *proc) string {
 
 // ready: claude only prints init after it receives the first message, so a successful start means the process is up; an
 // exit or timeout before the first turn is reported by that turn as a start failure.
-func (claudeDriver) ready(context.Context, *proc, startSpec) error { return nil }
+// ready checks that the process runs the version the Agent is set to: for one it has retired, Claude Code runs the newest
+// one in its place without a word (measured on 2.1.356: --model claude-opus-4-1 runs claude-opus-5-6). A name that
+// follows the newest version is not checked. A process that does not answer is left to the turn, which says what is wrong
+// with it.
+func (claudeDriver) ready(ctx context.Context, p *proc, spec startSpec) error {
+	cp := claudeOf(p)
+	if cp == nil || !modelcatalog.IsClaudeVersion(spec.snap.ModelID) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, claudeModelCheckTimeout)
+	defer cancel()
+	runs, err := cp.AppliedModel(ctx)
+	if err != nil {
+		p.log.Warn("Claude Code did not say which model it runs; the turn goes on", "model", spec.snap.ModelID, "err", err)
+		return nil
+	}
+	if !modelcatalog.SameClaudeVersion(spec.snap.ModelID, runs) {
+		return claudeOtherVersion(spec.snap.ModelID, runs)
+	}
+	return nil
+}
+
+// claudeModelCheckTimeout is how long ready waits for Claude Code's word on its model; it answers at once.
+const claudeModelCheckTimeout = 15 * time.Second
+
+// claudeOtherVersion is the failure of a turn Claude Code would run on another version than the one asked for.
+func claudeOtherVersion(asked, runs string) error {
+	return fail(executor.ErrModelNotListed, "Claude Code no longer offers %s: it would answer with %s instead. Choose another model in the Agent's settings.", asked, runs)
+}
 
 func (claudeDriver) beforeTurn(context.Context, *proc, agentconfig.Snapshot) error { return nil }
 

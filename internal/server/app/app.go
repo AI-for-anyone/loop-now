@@ -153,9 +153,9 @@ type Options struct {
 	ExternalListener net.Listener
 	// HomeDirs overrides the home directories used when validating the work root directory (for tests).
 	HomeDirs []string
-	// CodexBin is the codex executable (for tests); empty means look it up on the user's PATH. PiBin, GrokBin and
-	// AntigravityBin are the same for pi, grok and agy.
-	CodexBin, PiBin, GrokBin, AntigravityBin string
+	// CodexBin is the codex executable (for tests); empty means look it up on the user's PATH. ClaudeBin, PiBin, GrokBin
+	// and AntigravityBin are the same for claude, pi, grok and agy.
+	CodexBin, ClaudeBin, PiBin, GrokBin, AntigravityBin string
 	// RealHome replaces the real home directory of the user running the server, where local CLI logins are read (for
 	// tests); nil means os.UserHomeDir.
 	RealHome func() (string, error)
@@ -444,7 +444,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		StopGrace: cfg.PiStopGrace, AbortTimeout: cfg.AbortTimeout, ACPBackgroundWait: cfg.ACPBackgroundWait, CloneTimeout: cfg.GitCloneTimeout, InstanceID: a.InstanceID, Hostname: host,
 		StderrTailBytes: cfg.PiStderrTailBytes, Observer: taskObserver,
 		Tokens: agentTokens{st: a.Store, instance: a.InstanceID}, AgentURL: agentURL(a.listener.Addr()), LoopctlBinDir: loopctlBin, ContextDir: contextDir, UserPath: a.UserPath.Dirs,
-		CodexBin: o.CodexBin, GrokBin: o.GrokBin, AntigravityBin: o.AntigravityBin, RealHome: o.RealHome,
+		CodexBin: o.CodexBin, ClaudeBin: o.ClaudeBin, GrokBin: o.GrokBin, AntigravityBin: o.AntigravityBin, RealHome: o.RealHome,
 		BrowserRelease: func(id uuid.UUID) {
 			if a.Browser != nil {
 				a.Browser.Release(id)
@@ -577,7 +577,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		Config: a.Config, Conv: a.Conv, Models: models, Templates: templates, Installer: installer, Store: a.Store, Coord: a.Coord,
 		Tasks: a.Tasks, Records: &runrecord.Service{Store: a.Store}, Inbox: inboxSvc, Folders: a.Folders, LocalMode: a.LocalMode, Log: log,
 		Runtimes: &runtimes.Checker{UserPath: a.UserPath.Dirs, RealHome: realHome, ExecBasePath: res.ExecBasePath, HelperEnv: a.Executor.ClaudeHelperEnv,
-			CodexEnv: a.Executor.CodexHelperEnv, CodexBin: o.CodexBin, ACPEnv: a.Executor.ACPHelperEnv, GrokBin: o.GrokBin, AntigravityBin: o.AntigravityBin,
+			CodexEnv: a.Executor.CodexHelperEnv, CodexBin: o.CodexBin, ClaudeBin: o.ClaudeBin, ACPEnv: a.Executor.ACPHelperEnv, GrokBin: o.GrokBin, AntigravityBin: o.AntigravityBin,
 			PiEnv: a.Executor.PiHelperEnv, PiBin: o.PiBin, PiLogin: a.Executor.PiLoginState},
 	}
 	a.API.RuntimeQuotas = &runtimes.Quotas{Checker: a.API.Runtimes, Log: log}
@@ -624,12 +624,15 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	a.baseCancel = baseCancel
 	// The model lists of the local CLIs are read at startup, on the timer, when GET /runtimes?refresh=true asks, and in
 	// the background when the lists are read and one has grown old. Pi's is always read (its Agents have no other
-	// list); with CodexModelsRefresh 0 (tests) Codex's, Grok's and Antigravity's are not, and Pi's only once at startup.
+	// list); with CodexModelsRefresh 0 (tests) the others' are not, and Pi's only once at startup.
 	models.KeepModelsInUse(a.agentSetToModel)
 	reads := map[string]func(context.Context) bool{
 		agentruntime.Pi: func(ctx context.Context) bool { return a.readPiModels(ctx, models) },
 	}
+	claudeListed := make(chan struct{}) // closed once Claude Code has listed its models, or could not
+	claudeAnswered := sync.OnceFunc(func() { close(claudeListed) })
 	if cfg.CodexModelsRefresh > 0 {
+		reads[agentruntime.ClaudeCode] = func(ctx context.Context) bool { return a.readClaudeModels(ctx, models, claudeAnswered) }
 		reads[agentruntime.Codex] = func(ctx context.Context) bool { return a.readCodexModels(ctx, models) }
 		for runtime := range acpProviders {
 			reads[runtime] = func(ctx context.Context) bool { return a.readACPModels(ctx, models, runtime) }
@@ -646,14 +649,27 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		}
 		readers[runtime] = r
 	}
-	// Pi's list is read once before anything is dispatched (a few seconds at most): the messages a restart left queued
-	// for Agents on Pi run right away, and without the list their models would not be found. A Pi that is not
-	// installed answers at once; one that takes longer is read on in the background.
-	first, cancelFirst := context.WithTimeout(ctx, piFirstReadTimeout)
+	// Pi's and Claude Code's lists are read once before anything is dispatched (a few seconds at most): the messages a
+	// restart left queued for Agents on Pi, or set to a version of Claude, run right away, and without the list their
+	// models would not be found. A CLI that is not installed answers at once; one that takes longer is read on in the
+	// background, as are the sizes of Claude Code's models.
+	first, cancelFirst := context.WithTimeout(ctx, firstReadTimeout)
+	claude, readsClaude := readers[agentruntime.ClaudeCode]
+	if readsClaude {
+		go a.localModelRefresher(baseCtx, claude, cfg.CodexModelsRefresh)
+	}
 	readers[agentruntime.Pi].refresh(first)
+	if readsClaude {
+		select {
+		case <-claudeListed:
+		case <-first.Done():
+		}
+	}
 	cancelFirst()
 	for _, r := range readers {
-		go a.localModelRefresher(baseCtx, r, cfg.CodexModelsRefresh)
+		if r != claude {
+			go a.localModelRefresher(baseCtx, r, cfg.CodexModelsRefresh)
+		}
 	}
 	a.API.RefreshLocalModels = func(ctx context.Context) {
 		var wg sync.WaitGroup

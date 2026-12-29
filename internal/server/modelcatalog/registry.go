@@ -11,9 +11,8 @@ import (
 // set to it (see Registry.SetLocalProviders).
 const KeepUnlisted = 24 * time.Hour
 
-// Registry atomically publishes complete catalog snapshots. Published catalog = the providers the runtimes bring (Claude
-// Code's fixed, Pi's, Codex's, Grok's and Antigravity's as their CLIs on this computer list them, given by
-// SetLocalProviders) + the fixed providers it was made with (tests).
+// Registry atomically publishes complete catalog snapshots. Published catalog = the providers the runtimes bring (as
+// their CLIs on this computer list them, given by SetLocalProviders) + the fixed providers it was made with (tests).
 type Registry struct {
 	current atomic.Pointer[Catalog]
 	mu      sync.Mutex
