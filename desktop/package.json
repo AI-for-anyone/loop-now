@@ -12,6 +12,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
+    "pretest": "node node_modules/electron/install.js",
     "test": "node --test \"dist/**/*.test.js\"",
     "dev": "npm run build && electron .",
     "dist:mac": "npm run build && electron-builder --config electron-builder.config.js --mac --arm64 --publish never",
