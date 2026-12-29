@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react'
-import { Link, Navigate, Outlet, useLocation, useParams } from 'react-router'
+import { useCallback, useRef, useState, type KeyboardEvent } from 'react'
+import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { ArrowLeftIcon, EllipsisIcon } from 'lucide-react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -19,6 +19,8 @@ import { useScope } from '@/features/projects/scope-context'
 import { isNotFound } from '@/lib/errors'
 import { agentPath, agentScope, projectBase, sameScope, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
+import type { PanelPageKind } from '@/features/file-panel/panel-context'
+import { panelPageIcon, panelPageName, useOfferedPages } from '@/features/file-panel/panel-pages'
 import { PanelShowButton } from '@/features/file-panel/PanelShowButton'
 import type { AgentOutletContext, AgentStickerState } from './agent-context'
 import { agentPageOf } from './agent-pages'
@@ -55,10 +57,37 @@ function StatusDot({ state }: { state: AgentStickerState }) {
   )
 }
 
-// The menu beside the Agent's name: its Inbox address (kept visible with its copy button), the runtime and model in words, and the link
+const menuItemClass =
+  '-mx-2 flex items-center gap-2 rounded-ticket px-2 py-1.5 text-[13px] font-medium text-ink no-underline transition-colors outline-none hover:bg-surface-hover focus-visible:shadow-focus'
+
+// The arrow keys go through the items, as in the menus of the left side.
+function onMenuArrow(event: KeyboardEvent<HTMLElement>) {
+  const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+  if (step === 0) return
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-menu-item]')]
+  const at = items.findIndex((item) => item === document.activeElement)
+  event.preventDefault()
+  items[at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length]?.focus()
+}
+
+// The menu beside the Agent's name: its own pages, which open beside the conversation (with the left side folded this is the place to reach
+// them), its Inbox address (kept visible with its copy button), the runtime and model in words, and the link
 // back to the project (or Global for a platform Agent).
 function AgentHeaderMenu({ agent, scope, className }: { agent: Schemas['Agent']; scope: Scope; className?: string }) {
   const [open, setOpen] = useState(false)
+  const navigate = useNavigate()
+  const pages = useOfferedPages()
+  const trigger = useRef<HTMLButtonElement>(null)
+  // The page opens once the menu is closed and the button has the focus back: closing the page then gives it back to the button too.
+  const chosen = useRef<PanelPageKind | null>(null)
+  const onClosed = (event: Event) => {
+    const page = chosen.current
+    if (!page) return
+    chosen.current = null
+    event.preventDefault()
+    trigger.current?.focus({ preventScroll: true })
+    void navigate(agentPath(scope, agent.id, page))
+  }
   const runtimes = useRuntimeLookup()
   const definition = runtimes.get(agent.runtime)
   const providerRuntime = runtimes.forProvider(agent.model.provider)
@@ -74,7 +103,9 @@ function AgentHeaderMenu({ agent, scope, className }: { agent: Schemas['Agent'];
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       <PopoverPrimitive.Trigger
+        ref={trigger}
         type="button"
+        data-agent-pages=""
         aria-label={t.agents.menu.label}
         title={t.agents.menu.label}
         className={cn(
@@ -91,9 +122,32 @@ function AgentHeaderMenu({ agent, scope, className }: { agent: Schemas['Agent'];
           sideOffset={8}
           collisionPadding={12}
           aria-label={t.agents.menu.title}
+          onCloseAutoFocus={onClosed}
+          onKeyDown={onMenuArrow}
           className="z-50 flex w-[min(340px,calc(100vw-24px))] flex-col gap-3 rounded-card border border-hairline-strong bg-surface-elevated p-3.5 text-ink shadow-floating outline-none"
         >
-          <div className="flex min-w-0 flex-col gap-1.5">
+          <ul className="-my-1 flex flex-col">
+            {pages.map((page) => {
+              const Icon = panelPageIcon[page]
+              return (
+                <li key={page} className="flex flex-col">
+                  <button
+                    type="button"
+                    data-menu-item
+                    onClick={() => {
+                      chosen.current = page
+                      setOpen(false)
+                    }}
+                    className={cn(menuItemClass, 'cursor-pointer text-left')}
+                  >
+                    <Icon aria-hidden="true" className="size-4 shrink-0 text-ink-500" strokeWidth={1.9} />
+                    <span>{panelPageName(page)}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="flex min-w-0 flex-col gap-1.5 border-t border-hairline pt-2.5">
             <span className="text-[11.5px] leading-none font-semibold text-ink-500">{t.agents.address.label}</span>
             <AgentAddress address={agent.address} showSrLabel={false} />
           </div>
@@ -112,8 +166,9 @@ function AgentHeaderMenu({ agent, scope, className }: { agent: Schemas['Agent'];
           <div className="border-t border-hairline pt-2">
             <Link
               to={backTarget}
+              data-menu-item
               onClick={() => setOpen(false)}
-              className="-mx-2 flex items-center gap-2 rounded-ticket px-2 py-1.5 text-[13px] font-medium text-ink no-underline transition-colors outline-none hover:bg-surface-hover focus-visible:shadow-focus"
+              className={menuItemClass}
             >
               <ArrowLeftIcon aria-hidden="true" className="size-3.5 shrink-0 text-ink-500" strokeWidth={2.2} />
               <span className="min-w-0 truncate">{backLabel}</span>
@@ -160,8 +215,8 @@ function AgentDetailView({
   const otherTab = page === 'chat' ? null : page
 
   return (
-    // One thin header bar (48px) over the conversation: the name with its menu, the status, and at the far right the button that opens the
-    // panel beside it, where the Agent's folder, settings and inbox are.
+    // One thin header bar (48px) over the conversation: the name with its menu, the status, and at the far right, while the panel beside it
+    // is hidden with something open in it, the button that brings it back.
     <div className="flex h-full min-h-0 flex-col">
       <header
         data-agent-header

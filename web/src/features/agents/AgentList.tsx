@@ -1,6 +1,6 @@
 import { HandIcon, MoonIcon, MoreHorizontal, SquareTerminalIcon } from 'lucide-react'
-import { useState, type DragEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
-import { Link } from 'react-router'
+import { useRef, useState, type DragEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { Link, useNavigate } from 'react-router'
 import { DropdownMenu } from 'radix-ui'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { ManagerFlag } from '@/components/ManagerBadge'
@@ -11,9 +11,11 @@ import { RowName, RowStatus } from '@/app/left-side/SideRow'
 import { sideRowClass, statusLabel, treeItemClass } from '@/app/left-side/side-row'
 import type { RowState } from '@/app/left-side/row-state'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
+import type { PanelPageKind } from '@/features/file-panel/panel-context'
+import { panelPageIcon, panelPageName, useOfferedPages } from '@/features/file-panel/panel-pages'
 import { t } from '@/i18n'
 import { agentMood } from '@/lib/agent-mood'
-import { navMenuContentClass, navRowClass } from '@/lib/nav-row'
+import { navMenuContentClass, navMenuItemClass, navRowClass } from '@/lib/nav-row'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { agentPath, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
@@ -102,12 +104,56 @@ export function SidebarSkeleton() {
 
 type RowHandle = { onPointerDown?: (event: PointerEvent<HTMLElement>) => void; onDragStart?: (event: DragEvent) => void }
 
-// The ⋯ button of a row and its menu.
-function RowMenu({ name, open, onOpenChange, className, children }: { name: string; open: boolean; onOpenChange: (open: boolean) => void; className: string; children: ReactNode }) {
+// The Agent's own pages in its row's menu.
+function PageItems({ onChoose }: { onChoose: (page: PanelPageKind) => void }) {
+  return useOfferedPages().map((page) => {
+    const Icon = panelPageIcon[page]
+    return (
+      <DropdownMenu.Item key={page} onSelect={() => onChoose(page)} className={navMenuItemClass}>
+        <Icon aria-hidden="true" className="size-4 text-ink-500" strokeWidth={1.9} />
+        <span>{panelPageName(page)}</span>
+      </DropdownMenu.Item>
+    )
+  })
+}
+
+// The ⋯ button of a row and its menu: the Agent's own pages, which open beside its conversation, then what else the row offers.
+function RowMenu({
+  agent,
+  scope,
+  open,
+  onOpenChange,
+  onSelect,
+  className,
+  children,
+}: {
+  agent: Schemas['AgentListItem']
+  scope: Scope
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSelect?: () => void
+  className: string
+  children: ReactNode
+}) {
+  const { name } = agent
+  const navigate = useNavigate()
+  const trigger = useRef<HTMLButtonElement>(null)
+  // The page opens once the menu is closed and the button has the focus back: closing the page then gives it back to the button too.
+  const chosen = useRef<PanelPageKind | null>(null)
+  const onClosed = (event: Event) => {
+    const page = chosen.current
+    if (!page) return
+    chosen.current = null
+    event.preventDefault()
+    trigger.current?.focus({ preventScroll: true })
+    onSelect?.()
+    void navigate(agentPath(scope, agent.id, page))
+  }
   return (
     <DropdownMenu.Root open={open} onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger asChild>
         <button
+          ref={trigger}
           type="button"
           aria-label={text.tree.agentActions(name)}
           title={text.tree.agentActions(name)}
@@ -120,7 +166,9 @@ function RowMenu({ name, open, onOpenChange, className, children }: { name: stri
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content side="bottom" align="end" sideOffset={4} collisionPadding={8} className={navMenuContentClass}>
+        <DropdownMenu.Content side="bottom" align="end" sideOffset={4} collisionPadding={8} onCloseAutoFocus={onClosed} className={navMenuContentClass}>
+          <PageItems onChoose={(page) => (chosen.current = page)} />
+          <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
           {children}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
@@ -158,7 +206,7 @@ export function AgentRow({
   dragging?: boolean
   // What the row's link does when the row can be dragged (dragHandleProps).
   handle?: RowHandle
-  // The items of the row's ⋯ menu.
+  // What the row's ⋯ menu has below the Agent's own pages.
   menu: ReactNode
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -204,9 +252,11 @@ export function AgentRow({
         </span>
       </Link>
       <RowMenu
-        name={agent.name}
+        agent={agent}
+        scope={scope}
         open={menuOpen}
         onOpenChange={setMenuOpen}
+        onSelect={onSelect}
         className={cn('absolute top-1 right-1 size-6 rounded-[4px]', menuOpen ? 'opacity-100' : 'opacity-0 group-hover/agent:opacity-100 group-has-[:focus-visible]/agent:opacity-100')}
       >
         {menu}
@@ -234,7 +284,7 @@ export function PhoneAgentRow({
   approval: boolean
   onSelect?: () => void
   rowRef?: Ref<HTMLAnchorElement>
-  // The items of the row's ⋯ menu.
+  // What the row's ⋯ menu has below the Agent's own pages.
   menu: ReactNode
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -268,7 +318,7 @@ export function PhoneAgentRow({
           )}
         </span>
       </Link>
-      <RowMenu name={agent.name} open={menuOpen} onOpenChange={setMenuOpen} className="size-9 shrink-0 rounded-sm hover:bg-sidebar-control-bg/80">
+      <RowMenu agent={agent} scope={scope} open={menuOpen} onOpenChange={setMenuOpen} onSelect={onSelect} className="size-9 shrink-0 rounded-sm hover:bg-sidebar-control-bg/80">
         {menu}
       </RowMenu>
     </li>

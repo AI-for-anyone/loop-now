@@ -5,14 +5,6 @@ import { formatBytes } from './format'
 export const filePanel = {
   label: '右侧面板',
   tabsLabel: '右侧的标签页',
-  newTab: '新标签页',
-  open: '打开',
-  pages: {
-    folder: '看和改它的文件',
-    terminal: '在这台电脑上敲命令',
-    config: 'Prompt、模型和工具',
-    inbox: '发给它的消息',
-  },
   show: '打开右侧',
   hide: '收起右侧',
   toggleShortcut: (mac: boolean) => (mac ? '⇧⌘B' : 'Ctrl+Shift+B'),

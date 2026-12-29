@@ -37,7 +37,7 @@ class FakeSocket implements SocketLike {
 
 const terminal: Schemas['Terminal'] = {
   id: '01900000-0000-7000-8000-0000000000aa', number: 1, name: null, title: null, state: 'running', createdAt: '2026-12-07T08:00:00Z',
-  lastUsedAt: '2026-12-07T08:00:00Z', openedBy: { kind: 'computer', deviceId: null, deviceName: null }, viewers: 0, cols: 80, rows: 24,
+  lastUsedAt: '2026-12-07T08:00:00Z', openedBy: { kind: 'computer', deviceId: null, deviceName: null }, agentId: null, viewers: 0, cols: 80, rows: 24,
   endedAt: null, endReason: null, exitCode: null,
 }
 

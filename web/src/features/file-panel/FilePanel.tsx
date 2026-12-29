@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Link as RouterLink, useInRouterContext } from 'react-router'
-import { AlertTriangle, ChevronDown, ChevronLeft, ExternalLink, Folder, Maximize2, Minimize2, PanelRight, Plus, RotateCw, X } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronLeft, ExternalLink, Folder, Maximize2, Minimize2, PanelRight, RotateCw, X } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { mac } from '@/features/chat/composer-style'
 import { fileCardAppearance } from '@/features/chat/file-cards'
@@ -9,7 +9,6 @@ import { BottomSheet } from '@/features/phone/BottomSheet'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { FilePanelResizeHandle } from './FilePanelResizeHandle'
-import { NewTabPage } from './NewTabPage'
 import { isFileTab, useFilePanel, type FileTab, type PanelTab, type PanelViewMode } from './panel-context'
 import { panelPageIcon, panelPageName } from './panel-pages'
 import { usePanelView } from './panel-view'
@@ -235,10 +234,10 @@ function PageSlot({ shown, onSlot }: { shown: boolean; onSlot: (slot: HTMLElemen
   return <div ref={onSlot} data-panel-pages="" className={cn('@container/panel min-h-0 flex-1 flex-col overflow-hidden', shown ? 'flex' : 'hidden')} />
 }
 
-const tabName = (tab: PanelTab): string => (tab.kind === 'file' ? tab.file.name : tab.kind === 'page' ? panelPageName(tab.id) : t.filePanel.newTab)
+const tabName = (tab: PanelTab): string => (tab.kind === 'file' ? tab.file.name : panelPageName(tab.id))
 
-// The right side of the page's sheet: tabs with files, the Agent's own pages, and a page to open one of them. Its first line is as high as
-// the page's own bar, so the two read as one. On a phone it shows files only, over the whole screen.
+// The right side of the page's sheet: tabs with files and the Agent's own pages. Its first line is as high as the page's own bar,
+// so the two read as one. On a phone it shows files only, over the whole screen.
 export function FilePanel({
   mainWidth,
   phone,
@@ -517,11 +516,6 @@ export function FilePanel({
                 />
               ))}
             </div>
-            {offersPages && (
-              <button type="button" onClick={panel.openNew} aria-label={copy.newTab} title={copy.newTab} className={iconBtnClass}>
-                <Plus className={barIconClass} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            )}
             <div className="ml-auto flex shrink-0 items-center gap-1 pl-2">
               {canDock && (
                 <button type="button" onClick={panel.toggleExpanded} aria-label={expandLabel} title={expandLabel} className={iconBtnClass}>
@@ -571,7 +565,6 @@ export function FilePanel({
           )}
         </div>
       )}
-      {activeTab.kind === 'new' && <NewTabPage />}
       {/* The page beside the panel renders the Agent's own pages in here (AgentPage). */}
       {!phone && <PageSlot shown={activeTab.kind === 'page'} onSlot={panel.setPageSlot} />}
       </div>
