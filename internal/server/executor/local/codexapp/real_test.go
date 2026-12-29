@@ -13,8 +13,8 @@ import (
 
 // TestRealAppServer checks the protocol assumptions against the Codex installed on this computer, without a
 // conversation and without the user's login: a temporary Codex home, initialize, a thread start (prompts off, full
-// access, which is refused in the granular form without the experimental API), reading the thread's goal and setting
-// its model and effort, which do not save it (clearing or setting the goal does), and a thread that was never saved is
+// access, which is refused in the granular form without the experimental API), its service tier with and without one in
+// the settings, reading the thread's goal and setting its model, effort and tier, which do not save it (clearing or setting the goal does), and a thread that was never saved is
 // not found. It runs only when LOOP_NOW_TEST_CODEX_BIN names the codex executable (CI skips it).
 func TestRealAppServer(t *testing.T) {
 	bin := os.Getenv("LOOP_NOW_TEST_CODEX_BIN")
@@ -24,6 +24,10 @@ func TestRealAppServer(t *testing.T) {
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	work, _ := filepath.EvalSymlinks(t.TempDir())
 	if err := os.WriteFile(work+"/AGENTS.md", []byte("# Probe\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings := home + "/config.toml"
+	if err := os.WriteFile(settings, []byte("service_tier = \"fast\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bin, "app-server")
@@ -43,10 +47,23 @@ func TestRealAppServer(t *testing.T) {
 	if err != nil || thread == "" {
 		t.Fatalf("thread/start: %q %v", thread, err)
 	}
+	// The service tier: the settings', read anew each time, for a thread that names none; default for null or default.
+	if tier, err := c.ConfigServiceTier(ctx(t), work); err != nil || tier != "priority" || c.ServiceTier() != "priority" {
+		t.Fatalf("the settings' service tier: %q %v, the thread's %q", tier, err, c.ServiceTier())
+	}
+	if err := os.WriteFile(settings, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if tier, err := c.ConfigServiceTier(ctx(t), work); err != nil || tier != "" {
+		t.Fatalf("settings without a service tier: %q %v", tier, err)
+	}
+	if thread, err = c.StartThread(ctx(t), codexapp.ThreadOptions{Cwd: work, ServiceTier: "default"}); err != nil || c.ServiceTier() != "default" {
+		t.Fatalf("a thread at Standard: %q %v", c.ServiceTier(), err)
+	}
 	if err := c.SetSkillRoots(ctx(t), []string{work}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.UpdateSettings(ctx(t), thread, "gpt-test", "low"); err != nil {
+	if err := c.UpdateSettings(ctx(t), thread, "gpt-test", "low", "default"); err != nil {
 		t.Fatalf("thread/settings/update: %v", err)
 	}
 	if g, err := c.GetGoal(ctx(t), thread); g != nil || err != nil {

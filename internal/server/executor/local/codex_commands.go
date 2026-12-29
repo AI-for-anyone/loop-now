@@ -67,7 +67,7 @@ func (cp *codexProcess) builtin(ctx context.Context, cmd executor.RuntimeCommand
 		if args != "" {
 			prompt += "\n\n" + args
 		}
-		res, err = cp.Turn(ctx, prompt, codexapp.TurnOptions{ThreadID: cp.threadID, Model: cp.model, Effort: cp.effort, Images: images}, sink)
+		res, err = cp.Turn(ctx, prompt, cp.turnOptions(ctx, images), sink)
 	default:
 		return runturn.Result{}, false, nil
 	}
@@ -91,7 +91,7 @@ func codexReviewTarget(args string) (codexapp.ReviewTarget, bool) {
 	return codexapp.ReviewTarget{Type: "custom", Instructions: args}, true
 }
 
-// review runs Codex's review on the Agent's model and thinking level.
+// review runs Codex's review on the Agent's model, thinking level and service tier.
 func (cp *codexProcess) review(ctx context.Context, args string, sink runturn.Sink) (runturn.Result, error) {
 	target, ok := codexReviewTarget(args)
 	if !ok {
@@ -104,10 +104,10 @@ func (cp *codexProcess) review(ctx context.Context, args string, sink runturn.Si
 	return cp.Review(ctx, cp.threadID, target, sink)
 }
 
-// settings gives the thread the Agent's model and thinking level for the turns Codex runs by itself (a review, a
-// goal's). A Codex that refuses keeps the settings of the thread's latest turn.
+// settings gives the thread the Agent's model, thinking level and service tier for the turns that take none themselves (a
+// review, a compaction, a goal's own). A Codex that refuses keeps the settings of the thread's latest turn.
 func (cp *codexProcess) settings(ctx context.Context) error {
-	err := cp.UpdateSettings(ctx, cp.threadID, cp.model, cp.effort)
+	err := cp.UpdateSettings(ctx, cp.threadID, cp.model, cp.effort, cp.speed(ctx))
 	if errors.Is(err, runturn.ErrExited) || ctx.Err() != nil {
 		return err
 	}

@@ -77,6 +77,12 @@ type OwnTurnObserver interface {
 	OwnTurnStopped(threadID, turnID string)
 }
 
+// ServiceTierObserver is an Observer that also hears when Codex runs the thread at another service tier than before
+// (thread/settings/updated; default is Standard). from is empty when Codex had not said.
+type ServiceTierObserver interface {
+	ServiceTierChanged(threadID, from, to string)
+}
+
 // Command is a command item: its id (the tool call's), the command line and Codex's id of its process.
 type Command struct {
 	ItemID, Command, ProcessID string
@@ -207,6 +213,8 @@ type Client struct {
 	asking  map[string]context.CancelCauseFunc
 	// fileChanges are the changes of the file change items started and not yet completed, by item id.
 	fileChanges map[string]json.RawMessage
+	// threadID is the thread last opened; serviceTier is the tier Codex last said it runs at, empty when it did not say.
+	threadID, serviceTier string
 
 	done    chan struct{}
 	exitErr error
@@ -508,6 +516,9 @@ func (c *Client) notification(method string, params json.RawMessage, at time.Tim
 		if obs != nil {
 			obs.RateLimit(info, inTurn)
 		}
+		return
+	case "thread/settings/updated":
+		c.settingsUpdated(params)
 		return
 	}
 	if method == "item/completed" || method == "thread/compacted" {

@@ -13,14 +13,16 @@ import (
 	"loop-now/internal/server/messageimage"
 )
 
-// TurnOptions are the settings of one turn. Model and effort are sent with every turn: Codex keeps a turn's overrides
-// for the turns after it.
+// TurnOptions are the settings of one turn. Model, effort and service tier are sent with every turn: Codex keeps a
+// turn's overrides for the turns after it.
 type TurnOptions struct {
 	ThreadID string
 	Model    string
 	// Effort is the reasoning effort; empty leaves the model's default.
 	Effort string
-	Images []messageimage.Content
+	// ServiceTier is the speed (default is Standard); empty leaves the thread's.
+	ServiceTier string
+	Images      []messageimage.Content
 	// Skills are the Skills the message names ($<name>), sent beside its text as Codex's own composer does.
 	Skills []Skill
 }
@@ -107,6 +109,9 @@ func (c *Client) Turn(ctx context.Context, text string, o TurnOptions, sink runt
 	if o.Effort != "" {
 		params["effort"] = o.Effort
 	}
+	if o.ServiceTier != "" {
+		params["serviceTier"] = o.ServiceTier
+	}
 	return c.runTurn(ctx, c.newTurn(o.ThreadID, sink), "turn/start", params)
 }
 
@@ -152,7 +157,7 @@ func (r ReviewTarget) params() map[string]any {
 }
 
 // Review runs Codex's code review in the thread (review/start, delivered inline) as a turn: its commands show as tools
-// and the review's text is the reply. Codex reviews with the thread's model and effort.
+// and the review's text is the reply. Codex reviews with the thread's model, effort and service tier.
 func (c *Client) Review(ctx context.Context, threadID string, target ReviewTarget, sink runturn.Sink) (runturn.Result, error) {
 	return c.runTurn(ctx, c.newTurn(threadID, sink), "review/start", map[string]any{"threadId": threadID, "target": target.params()})
 }

@@ -84,6 +84,9 @@ type Capabilities struct {
 	// ModelSwitch: a live process switches to another model or thinking level of its runtime between turns, without a
 	// restart (the next turn runs on it; its background work goes on). What a runtime cannot switch still restarts it.
 	ModelSwitch bool `json:"-"`
+	// ServiceTiers: an Agent on it can run at one of the speeds its CLI lists for the model (Agent.serviceTier, in the
+	// model catalog); with none chosen it runs at the speed of the person's own settings of the CLI.
+	ServiceTiers bool `json:"-"`
 	// PermissionModes are the permission modes the runtime offers (Agent.permissionMode values); always at least full.
 	PermissionModes []string `json:"permissionModes"`
 	// PermissionAsksByOwnRules: in the modes other than full, the runtime decides by its own permission rules and
@@ -311,7 +314,7 @@ var registry = []Runtime{
 		Providers: []string{CodexProvider},
 		Capabilities: Capabilities{SessionCommands: []string{CommandCompact}, TaskFork: true,
 			ReadsEntryFile: true, PermissionModes: allModes(), WorkingDirectory: true, LocalConfig: true, Chrome: true, NativeCommands: true, ModelSwitch: true,
-			ReportsAutoCompaction: true},
+			ServiceTiers: true, ReportsAutoCompaction: true},
 		Setup:          codexSetup,
 		MinVersion:     "0.167.0",
 		TextGeneration: &TextGeneration{Rank: 2, Models: []string{"luna", "-mini"}, Level: "low"},
