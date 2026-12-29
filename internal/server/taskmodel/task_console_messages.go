@@ -17,8 +17,7 @@ type TaskNodeMessageInput struct {
 	ExpectedRuntimeID uuid.UUID   `json:"expectedRuntimeId"`
 	Text              string      `json:"text"`
 	WhenBusy          string      `json:"whenBusy"`
-	// ShownDrawingID is the drawing shown beside the conversation (only TaskNodeInboxInput has it). The Agent is not
-	// told yet.
+	// ShownDrawingID is the drawing shown beside the conversation (only TaskNodeInboxInput has it).
 	ShownDrawingID *uuid.UUID `json:"shownDrawingId,omitempty"`
 }
 

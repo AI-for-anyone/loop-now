@@ -61,6 +61,10 @@ type Service struct {
 	o   Options
 	log *slog.Logger
 
+	// DrawingNote is the line that tells an Agent a drawing is open beside its conversation; "" for one that is gone or
+	// not its project's. nil: nothing is told. Set it before Start.
+	DrawingNote func(ctx context.Context, agentID, drawingID uuid.UUID) string
+
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -148,9 +152,24 @@ func (s *Service) endInFlight(ctx context.Context) {
 
 // ---- Sending messages ----
 
-// Send accepts a console message. When the Agent is idle it starts processing right away; when it is busy the caller
-// must choose interrupt or queue.
+// Outgoing is a message a person sends on the conversation page.
+type Outgoing struct {
+	Text     string
+	WhenBusy string // interrupt / queue / empty
+	ImageIDs []uuid.UUID
+	// ShownDrawing is the drawing shown beside the conversation; nil when none is.
+	ShownDrawing *uuid.UUID
+}
+
+// Send accepts a console message with nothing beside it (see SendMessage).
 func (s *Service) Send(ctx context.Context, agentID uuid.UUID, text, whenBusy string, imageIDs ...uuid.UUID) (apitypes.Message, error) {
+	return s.SendMessage(ctx, agentID, Outgoing{Text: text, WhenBusy: whenBusy, ImageIDs: imageIDs})
+}
+
+// SendMessage accepts a console message. When the Agent is idle it starts processing right away; when it is busy the
+// caller must choose interrupt or queue.
+func (s *Service) SendMessage(ctx context.Context, agentID uuid.UUID, out Outgoing) (apitypes.Message, error) {
+	text, whenBusy, imageIDs := out.Text, out.WhenBusy, out.ImageIDs
 	if strings.TrimSpace(text) == "" && len(imageIDs) == 0 {
 		return apitypes.Message{}, apperr.Invalid("text", "Must not be blank unless images are attached.")
 	}
@@ -172,7 +191,7 @@ func (s *Service) Send(ctx context.Context, agentID uuid.UUID, text, whenBusy st
 	}
 	if acquired {
 		msg, run, err := s.st.InsertMessageAndRun(ctx, store.NewRun{ImageIDs: imageIDs, MaxImages: s.st.ImageMaxCount, AgentID: agentID, RunID: runID, Text: text, Start: true, InstanceID: s.o.InstanceID,
-			RequestID: reqid.From(ctx)})
+			RequestID: reqid.From(ctx), ShownDrawingID: out.ShownDrawing})
 		switch {
 		case err == nil:
 			s.emitMessage(ctx, agentID, msg, run)
@@ -195,6 +214,7 @@ func (s *Service) Send(ctx context.Context, agentID uuid.UUID, text, whenBusy st
 	}
 	msg, run, err := s.st.InsertMessageAndRun(ctx, store.NewRun{
 		ImageIDs: imageIDs, MaxImages: s.st.ImageMaxCount, AgentID: agentID, RunID: runID, Text: text, WhenBusy: whenBusy, InstanceID: s.o.InstanceID, RequestID: reqid.From(ctx),
+		ShownDrawingID: out.ShownDrawing,
 	})
 	if err != nil {
 		return apitypes.Message{}, err
@@ -594,9 +614,15 @@ func (s *Service) execute(ctx context.Context, agentID uuid.UUID, run store.Run,
 	if run.TriggerInboxID != nil {
 		trigger = *run.TriggerInboxID
 	}
+	// Which drawing the person has open beside the conversation goes before the message, when the Agent was not told so
+	// with the last one; another CLI that takes the conversation over has not been told.
+	drawing, sawDrawing := drawingNote{}, func() {}
+	if run.Origin == "console" && command == "" {
+		drawing, sawDrawing = s.shownDrawing(ctx, agentID, run.UserMessageID)
+	}
 	message := prompt
 	if run.Origin != executor.OriginConsoleCompact {
-		message = executor.RunIDLine(run.ID) + prompt
+		message = executor.RunIDLine(run.ID) + drawing.news() + prompt
 	}
 	if command != "" {
 		message = cliMessage
@@ -610,7 +636,7 @@ func (s *Service) execute(ctx context.Context, agentID uuid.UUID, run store.Run,
 			s.log.Warn("failed to read the pending handoff; the message goes without it", "agentId", agentID, "runId", run.ID, "err", err)
 		} else if pending != nil && run.Origin != executor.OriginConsoleCompact && command == "" {
 			if block, record := s.handoffBlock(ctx, agentID, run.ID, pending); block != "" {
-				message = executor.RunIDLine(run.ID) + block + "\n\n" + prompt
+				message = executor.RunIDLine(run.ID) + block + "\n\n" + drawing.line + prompt
 				sink.handoff = record
 			}
 		}
@@ -626,6 +652,9 @@ func (s *Service) execute(ctx context.Context, agentID uuid.UUID, run store.Run,
 		if run.Origin != executor.OriginConsoleCompact {
 			res, err = send()
 		}
+	}
+	if err == nil && res.Outcome != executor.OutcomeFailed {
+		sawDrawing()
 	}
 	if err != nil {
 		if ctx.Err() != nil {

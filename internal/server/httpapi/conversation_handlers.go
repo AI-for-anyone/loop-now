@@ -11,6 +11,7 @@ import (
 
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/conversation"
 	"loop-now/internal/server/store"
 )
 
@@ -69,7 +70,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 		Text     *string         `json:"text"`
 		ImageIDs json.RawMessage `json:"imageIds"`
 		WhenBusy string          `json:"whenBusy"`
-		// ShownDrawingID is the drawing shown beside the conversation. The Agent is not told yet.
+		// ShownDrawingID is the drawing shown beside the conversation.
 		ShownDrawingID *uuid.UUID `json:"shownDrawingId"`
 	}
 	if err := readJSON(w, r, s.O.Limits.MaxMessage*4+1024, &in); err != nil {
@@ -100,7 +101,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	msg, err := s.Conv.Send(r.Context(), id, text, in.WhenBusy, ids...)
+	msg, err := s.Conv.SendMessage(r.Context(), id, conversation.Outgoing{Text: text, WhenBusy: in.WhenBusy, ImageIDs: ids, ShownDrawing: in.ShownDrawingID})
 	if err != nil {
 		s.fail(w, r, err)
 		return

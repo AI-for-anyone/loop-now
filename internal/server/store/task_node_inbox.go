@@ -337,10 +337,12 @@ func (s *Store) EmitTaskNodeInboxTx(ctx context.Context, m *TaskMutation, id uui
 	return m.Emit("task.inbox.updated", rec)
 }
 
-func (s *Store) EnqueueTaskNodeInboxTx(ctx context.Context, m *TaskMutation, target TaskConsoleLineage, text, whenBusy string, imageIDs ...uuid.UUID) (taskmodel.TaskNodeInboxRecord, []uuid.UUID, error) {
-	return s.enqueueTaskNodeInboxTx(ctx, m, target, text, whenBusy, nil, imageIDs...)
+// EnqueueTaskNodeInboxTx accepts a message of the console for a node; shown is the drawing shown beside the conversation
+// (nil: none).
+func (s *Store) EnqueueTaskNodeInboxTx(ctx context.Context, m *TaskMutation, target TaskConsoleLineage, text, whenBusy string, shown *uuid.UUID, imageIDs ...uuid.UUID) (taskmodel.TaskNodeInboxRecord, []uuid.UUID, error) {
+	return s.enqueueTaskNodeInboxTx(ctx, m, target, text, whenBusy, nil, shown, imageIDs...)
 }
-func (s *Store) enqueueTaskNodeInboxTx(ctx context.Context, m *TaskMutation, target TaskConsoleLineage, text, whenBusy string, reply *InboxMessage, imageIDs ...uuid.UUID) (taskmodel.TaskNodeInboxRecord, []uuid.UUID, error) {
+func (s *Store) enqueueTaskNodeInboxTx(ctx context.Context, m *TaskMutation, target TaskConsoleLineage, text, whenBusy string, reply *InboxMessage, shown *uuid.UUID, imageIDs ...uuid.UUID) (taskmodel.TaskNodeInboxRecord, []uuid.UUID, error) {
 	var out taskmodel.TaskNodeInboxRecord
 	reason, e := s.TaskConsoleGuardTx(ctx, m, target)
 	if e != nil {
@@ -395,7 +397,7 @@ func (s *Store) enqueueTaskNodeInboxTx(ctx context.Context, m *TaskMutation, tar
 			return out, nil, e
 		}
 	}
-	if _, e = m.Tx.Exec(ctx, `INSERT INTO task_node_inbox_messages(message_id,root_message_id,task_id,node_run_id,agent_id,runtime_id,execution_mode,reminder_run_id) VALUES($1,$8,$2,$3,$4,$5,$6,$7)`, id, target.TaskID, target.NodeRunID, target.AgentID, target.RuntimeID, mode, turn.ID, rootID); e != nil {
+	if _, e = m.Tx.Exec(ctx, `INSERT INTO task_node_inbox_messages(message_id,root_message_id,task_id,node_run_id,agent_id,runtime_id,execution_mode,reminder_run_id,shown_drawing_id) VALUES($1,$8,$2,$3,$4,$5,$6,$7,$9)`, id, target.TaskID, target.NodeRunID, target.AgentID, target.RuntimeID, mode, turn.ID, rootID, shown); e != nil {
 		return out, nil, e
 	}
 	if e = s.WakeSleepForWorkTx(ctx, m.Tx, m, target.AgentID, target.RuntimeID, turn.ID); e != nil {
