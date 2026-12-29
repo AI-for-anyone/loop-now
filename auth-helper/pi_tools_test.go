@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestPiBrowserEntryMustMatchEmbeddedExtension(t *testing.T) {
+func TestPiToolsEntryMustMatchEmbeddedExtension(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -21,25 +21,25 @@ func TestPiBrowserEntryMustMatchEmbeddedExtension(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := filepath.Join(dir, "pi-browser-tools.mjs")
-	if !ValidatePiBrowserEntry(entry) {
+	entry := filepath.Join(dir, "pi-loop-now-tools.mjs")
+	if !ValidatePiToolsEntry(entry) {
 		t.Fatal("installed extension rejected")
 	}
-	if ValidatePiBrowserEntry(filepath.Join(dir, "codex-service-tier.mjs")) || ValidateServiceTierEntry(entry) {
+	if ValidatePiToolsEntry(filepath.Join(dir, "codex-service-tier.mjs")) || ValidateServiceTierEntry(entry) {
 		t.Fatal("one asset admitted as the other")
 	}
 	if err = os.WriteFile(entry, []byte("export default ()=>{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if ValidatePiBrowserEntry(entry) {
+	if ValidatePiToolsEntry(entry) {
 		t.Fatal("modified extension admitted")
 	}
 }
 
 // The extension itself (its tools, starting loopctl's server on the first call, tool call ids, images, errors and
-// cancelling) is tested in JavaScript with Node's test runner (testdata/pi-browser-tools.test.mjs); CI's server job
+// cancelling) is tested in JavaScript with Node's test runner (testdata/pi-loop-now-tools.test.mjs); CI's server job
 // has Node.
-func TestPiBrowserToolsExtension(t *testing.T) {
+func TestPiToolsExtension(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the test's loopctl is a shell script")
 	}
@@ -47,7 +47,7 @@ func TestPiBrowserToolsExtension(t *testing.T) {
 	if err != nil {
 		t.Skip("node is not on PATH")
 	}
-	cmd := exec.Command(node, "--test", "--test-reporter=spec", filepath.Join("testdata", "pi-browser-tools.test.mjs"))
+	cmd := exec.Command(node, "--test", "--test-reporter=spec", filepath.Join("testdata", "pi-loop-now-tools.test.mjs"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("node --test failed: %v\n%s", err, out)

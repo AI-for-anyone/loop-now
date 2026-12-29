@@ -68,6 +68,8 @@
 //	                  ask for permission to use Loop Now's browser tool <tool> as the CLI asks about an MCP tool (agy:
 //	                  name mcp_loop-now-browser_<tool>, title "Run mcp_loop-now-browser_<tool>"; Grok: title
 //	                  loop-now-browser__<tool>; kind other), then reply permission=<chosen option>
+//	fake:askdrawing <tool>
+//	                  the same for Loop Now's drawing tool <tool> (server loop-now-drawings)
 //	fake:sleep <dur>  wait for the duration (the word after it), or until cancelled, then reply slept
 //	fake:slow         stream a dot every 50ms until cancelled
 //	fake:noack        the same, but ignore session/cancel
@@ -961,11 +963,14 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 		}
 		json.Unmarshal(r, &out)
 		reply("permission=" + out.Outcome.OptionID)
-	case "fake:askbrowser":
-		tool := strings.TrimSpace(arg)
-		call := map[string]any{"toolCallId": newID(), "title": "loop-now-browser__" + tool, "kind": "other", "rawInput": map[string]any{"url": "https://example.com/"}}
+	case "fake:askbrowser", "fake:askdrawing":
+		tool, server := strings.TrimSpace(arg), "loop-now-browser"
+		if cmd == "fake:askdrawing" {
+			server = "loop-now-drawings"
+		}
+		call := map[string]any{"toolCallId": newID(), "title": server + "__" + tool, "kind": "other", "rawInput": map[string]any{"url": "https://example.com/"}}
 		if flavor() == "agy" {
-			call["name"], call["title"] = "mcp_loop-now-browser_"+tool, "Run mcp_loop-now-browser_"+tool
+			call["name"], call["title"] = "mcp_"+server+"_"+tool, "Run mcp_"+server+"_"+tool
 		}
 		r := s.ask("session/request_permission", map[string]any{"sessionId": ss.ID, "toolCall": call,
 			"options": []any{map[string]any{"optionId": "no", "name": "Reject", "kind": "reject_once"}, map[string]any{"optionId": "yes", "name": "Allow", "kind": "allow_once"}}})

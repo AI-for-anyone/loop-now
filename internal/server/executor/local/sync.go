@@ -185,7 +185,7 @@ func (e *Executor) appendedPrompt(snap agentconfig.Snapshot, d agentDirs, loginH
 		return "", err
 	}
 	own := joinPrompt(joinPrompt(snap.Prompt, stepPromptSection(snap.StepPrompt)), managerPromptSection(snap))
-	return joinPrompt(joinPrompt(own, section), e.browserPrompt(snap)), nil
+	return joinPrompt(joinPrompt(joinPrompt(own, section), e.browserPrompt(snap)), e.drawingPrompt(snap)), nil
 }
 
 // managerPromptSection tells the project's current Manager that it is the Manager and when to read its Skill; a Skill

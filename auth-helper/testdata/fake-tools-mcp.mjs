@@ -1,4 +1,4 @@
-// A fake of loopctl's browser MCP server for pi-browser-tools.test.mjs: it appends every message it reads, and its
+// A fake of loopctl's MCP servers for pi-loop-now-tools.test.mjs: it appends every message it reads, and its
 // start and end, to FAKE_MCP_LOG (one JSON line each). tools/call answers with what it was given (the tool, its
 // arguments, _meta and LOOPCTL_AGENT_URL from its environment); screenshot answers with an image; wait never answers
 // (until notifications/cancelled, which is logged).
@@ -13,7 +13,7 @@ const lines = createInterface({ input: process.stdin })
 lines.on('line', (line) => {
   const m = JSON.parse(line)
   log(m)
-  if (m.method === 'initialize') reply(m.id, { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'loop-now-browser', version: '0' } })
+  if (m.method === 'initialize') reply(m.id, { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '0' } })
   if (m.method !== 'tools/call') return
   const { name, arguments: args, _meta: meta } = m.params
   if (name === 'wait') return

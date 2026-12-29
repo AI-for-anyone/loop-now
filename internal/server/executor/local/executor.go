@@ -57,10 +57,10 @@ type Options struct {
 	// PiPermissionGateExtension is Loop Now's permission gate for Pi (auth-helper/pi-permission-gate.mjs), loaded in the
 	// permission modes other than Full access; Pi does not start in them when it is missing or not this build's.
 	PiPermissionGateExtension string
-	// PiBrowserExtension is Loop Now's browser tools for Pi (auth-helper/pi-browser-tools.mjs), loaded for an Agent that
-	// may use Chrome; Pi does not start for one when it is missing or not this build's.
-	PiBrowserExtension string
-	WorkRoot           string
+	// PiToolsExtension is Loop Now's own tools for Pi (auth-helper/pi-loop-now-tools.mjs), loaded for an Agent that is
+	// given some; Pi does not start for one when it is missing or not this build's.
+	PiToolsExtension string
+	WorkRoot         string
 	// PiBin is the pi executable (tests); empty means look it up on the PATH of the user's login shell (UserPath).
 	PiBin        string
 	GitBin       string
@@ -200,11 +200,11 @@ type proc struct {
 	lastUsed    time.Time
 	idleTimer   *time.Timer
 	dirs        agentDirs
-	cwd         string     // where the CLI works (workDir)
-	mode        string     // the permission mode the runtime runs in (permissionMode)
-	ownConfig   bool       // the runtime loads the person's own CLI configuration (localConfig)
-	chrome      bool       // the Agent may use the person's Chrome (chromeAccess)
-	openTools   *openTools // the tool calls of its replies still open (finds a browser tool's call by name)
+	cwd         string       // where the CLI works (workDir)
+	mode        string       // the permission mode the runtime runs in (permissionMode)
+	ownConfig   bool         // the runtime loads the person's own CLI configuration (localConfig)
+	toolServers []toolServer // Loop Now's own tools the Agent is given (toolServersOf)
+	openTools   *openTools   // the tool calls of its replies still open (finds a call of an own tool by name)
 	stopOnce    sync.Once
 	exitOnce    sync.Once
 	stopping    atomic.Bool               // stopped on purpose by the platform; the exit is not unexpected
@@ -978,7 +978,7 @@ func (e *Executor) launch(ctx context.Context, snap agentconfig.Snapshot, sink e
 	client := st.rt
 	p := &proc{larkRuntime: lark, googleBridge: googleBridge, log: e.snapshotLog(snap), agentID: snap.AgentID, rt: client, drv: drv, runtimeIdentity: runtimeIdentity(drv, snap),
 		restartVersion: snap.RestartVersion, promptIdentity: promptIdentity(snap), localIdentity: snap.Local.Identity(), credentialIdentity: snap.CredentialIdentity, provider: snap.Provider,
-		startedAt: begin, dirs: d, cwd: workDir(snap, d), mode: permissionMode(snap), ownConfig: localConfig(snap), chrome: chromeAccess(snap), lastUsed: time.Now(), recorded: snap.Session.SessionFile, tokenID: tokenID, stopDone: make(chan struct{}), openTools: newOpenTools(),
+		startedAt: begin, dirs: d, cwd: workDir(snap, d), mode: permissionMode(snap), ownConfig: localConfig(snap), toolServers: toolServersOf(snap), lastUsed: time.Now(), recorded: snap.Session.SessionFile, tokenID: tokenID, stopDone: make(chan struct{}), openTools: newOpenTools(),
 		task: snap.TaskID != uuid.Nil}
 	p.choice.Store(choiceOf(snap))
 	p.cli, p.startModels = readCLIFile(st.binary, st.version), e.listedModels(snap)

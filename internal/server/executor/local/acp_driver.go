@@ -126,10 +126,8 @@ var grokFlavor = acpFlavor{runtime: agentruntime.Grok, binary: "grok", login: "g
 		var args []string
 		if mode := permissionMode(snap); mode == executor.ModeFull {
 			args = []string{"agent", "--always-approve"}
-		} else if chromeAccess(snap) {
-			args = []string{"--allow", grokBrowserAllow, "--permission-mode", grokModes[mode], "agent"}
 		} else {
-			args = []string{"--permission-mode", grokModes[mode], "agent"}
+			args = append(grokAllow(toolServersOf(snap)), "--permission-mode", grokModes[mode], "agent")
 		}
 		args = append(args, "--model", snap.ModelID)
 		if effort := acpEffort(snap); effort != "" {
@@ -628,8 +626,8 @@ func (ad acpDriver) attach(p *proc) {
 		ap.SetSelfTurns(func(about string) runturn.SelfTurn { return ad.e.selfTurnBegan(p, about) })
 		if p.mode != executor.ModeFull {
 			ap.SetPermissions(func(ctx context.Context, r acp.PermissionRequest) bool {
-				if p.chrome && acpBrowserTool(r) {
-					// The server asks about the browser tools itself; one action never shows two cards.
+				if server := acpToolServer(r); server != "" && serverIn(p.toolServers, server) {
+					// Loop Now's server decides about its own tools; one action never shows two cards.
 					return true
 				}
 				kind, title, detail := acpPermission(r)
@@ -891,8 +889,8 @@ func (ad acpDriver) ready(ctx context.Context, p *proc, spec startSpec) error {
 			ap.advertise(commands)
 		}
 	}
-	// The platform gives the session only the browser tools, to an Agent that may use Chrome.
-	mcp := acpBrowserMCP(e.browserCommand(snap))
+	// The platform gives the session only Loop Now's own tools.
+	mcp := acpToolServers(e.toolServers(snap))
 	var modes []string // the session modes the agent offers
 	if spec.sessionFile != "" {
 		lost := !agent.LoadSession

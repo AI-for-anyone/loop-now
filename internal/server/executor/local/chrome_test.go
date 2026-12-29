@@ -2,6 +2,7 @@ package local
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -315,7 +316,7 @@ func TestACPBrowserToolRequest(t *testing.T) {
 		{acp.PermissionRequest{Name: "mcp_other_click", Title: "loop-now-browser__click", Kind: "other"}, false},
 		{acp.PermissionRequest{Title: "Run make deploy", Kind: "other"}, false},
 	} {
-		if got := acpBrowserTool(c.r); got != c.want {
+		if got := acpToolServer(c.r) == browsertools.ServerName; got != c.want {
 			t.Errorf("%+v: %v, want %v", c.r, got, c.want)
 		}
 	}
@@ -339,20 +340,56 @@ func installedHelpers(t *testing.T) string {
 	return dir
 }
 
-// A Pi Agent allowed to use Chrome loads Loop Now's browser tools extension, with loopctl and the browser tools (as the
-// MCP server lists them) in its environment, with or without the person's own configuration (without it Pi keeps
+// piServer is one of Loop Now's tool servers as Pi's extension is given it.
+type piServer struct {
+	Name  string   `json:"name"`
+	Args  []string `json:"args"`
+	Tools []struct {
+		Name        string          `json:"name"`
+		Description string          `json:"description"`
+		InputSchema json.RawMessage `json:"inputSchema"`
+		Annotations struct {
+			ReadOnly bool `json:"readOnlyHint"`
+		} `json:"annotations"`
+	} `json:"tools"`
+}
+
+func piServersOf(t *testing.T, d dump) []piServer {
+	t.Helper()
+	if d.Env["LOOP_NOW_TOOLS"] == "" {
+		return nil
+	}
+	var servers []piServer
+	if err := json.Unmarshal([]byte(d.Env["LOOP_NOW_TOOLS"]), &servers); err != nil {
+		t.Fatalf("tools: %v", err)
+	}
+	return servers
+}
+
+// piServers says which servers Pi's extension is given: name (arguments) number of tools.
+func piServers(t *testing.T, d dump) string {
+	t.Helper()
+	var out []string
+	for _, s := range piServersOf(t, d) {
+		out = append(out, fmt.Sprintf("%s (%s) %d", s.Name, strings.Join(s.Args, " "), len(s.Tools)))
+	}
+	return strings.Join(out, ", ")
+}
+
+// A Pi Agent allowed to use Chrome loads Loop Now's tools extension, with loopctl and the browser tools (as the MCP
+// server lists them) in its environment, with or without the person's own configuration (without it Pi keeps
 // --no-mcp: the extension does not use Pi's MCP support). An Agent without the switch gets neither, whatever the
 // server's own environment holds; a missing or changed extension fails the start instead of running without the tools.
 func TestPiBrowserTools(t *testing.T) {
-	entry := filepath.Join(installedHelpers(t), "pi-browser-tools.mjs")
+	entry := filepath.Join(installedHelpers(t), "pi-loop-now-tools.mjs")
 	bin := t.TempDir()
 	h := newHarness(t, func(o *Options) {
-		o.PiBrowserExtension, o.LoopctlBinDir = entry, bin
-		o.Passthrough = append(o.Passthrough, "LOOP_NOW_BROWSER_TOOLS", "LOOP_NOW_BROWSER_MCP")
+		o.PiToolsExtension, o.LoopctlBinDir = entry, bin
+		o.Passthrough = append(o.Passthrough, "LOOP_NOW_TOOLS", "LOOP_NOW_TOOLS_LOOPCTL")
 	}, "")
 	dumpFile := filepath.Join(t.TempDir(), "dump.json")
 	h.env["FAKEPI_DUMP"] = dumpFile
-	h.env["LOOP_NOW_BROWSER_TOOLS"], h.env["LOOP_NOW_BROWSER_MCP"] = "[]", "/elsewhere/loopctl"
+	h.env["LOOP_NOW_TOOLS"], h.env["LOOP_NOW_TOOLS_LOOPCTL"] = "[]", "/elsewhere/loopctl"
 	launch := func(fn func(s *agentconfig.Snapshot)) dump {
 		t.Helper()
 		id := h.agent(fn)
@@ -369,21 +406,14 @@ func TestPiBrowserTools(t *testing.T) {
 		if slices.Contains(d.Args, "--no-mcp") == own {
 			t.Fatalf("own %v: Pi's MCP support is as without Chrome: %v", own, d.Args)
 		}
-		if d.Env["LOOP_NOW_BROWSER_MCP"] != filepath.Join(bin, "loopctl") {
-			t.Fatalf("loopctl: %q", d.Env["LOOP_NOW_BROWSER_MCP"])
+		if d.Env["LOOP_NOW_TOOLS_LOOPCTL"] != filepath.Join(bin, "loopctl") {
+			t.Fatalf("loopctl: %q", d.Env["LOOP_NOW_TOOLS_LOOPCTL"])
 		}
-		var tools []struct {
-			Name        string          `json:"name"`
-			Description string          `json:"description"`
-			InputSchema json.RawMessage `json:"inputSchema"`
-			Annotations struct {
-				ReadOnly bool `json:"readOnlyHint"`
-			} `json:"annotations"`
+		servers := piServersOf(t, d)
+		if len(servers) != 1 || servers[0].Name != "loop-now-browser" || strings.Join(servers[0].Args, " ") != "browser mcp" {
+			t.Fatalf("servers: %+v", servers)
 		}
-		if err := json.Unmarshal([]byte(d.Env["LOOP_NOW_BROWSER_TOOLS"]), &tools); err != nil {
-			t.Fatalf("tools: %v", err)
-		}
-		list := browsertools.List()
+		tools, list := servers[0].Tools, browsertools.List()
 		if len(tools) != len(list) {
 			t.Fatalf("%d tools, want %d", len(tools), len(list))
 		}
@@ -394,7 +424,7 @@ func TestPiBrowserTools(t *testing.T) {
 		}
 	}
 	d := launch(nil)
-	if slices.Contains(d.Args, entry) || d.Env["LOOP_NOW_BROWSER_TOOLS"] != "" || d.Env["LOOP_NOW_BROWSER_MCP"] != "" {
+	if slices.Contains(d.Args, entry) || d.Env["LOOP_NOW_TOOLS"] != "" || d.Env["LOOP_NOW_TOOLS_LOOPCTL"] != "" {
 		t.Fatalf("an Agent without Chrome has the browser: %v %v", d.Args, d.Env)
 	}
 	// Outside Full access the permission gate loads too, before the browser tools (it lets them through: the server
@@ -406,13 +436,13 @@ func TestPiBrowserTools(t *testing.T) {
 		t.Fatalf("gate and browser tools: %v", d.Args)
 	}
 
-	for name, ext := range map[string]string{"missing": "", "changed": filepath.Join(t.TempDir(), "pi-browser-tools.mjs")} {
+	for name, ext := range map[string]string{"missing": "", "changed": filepath.Join(t.TempDir(), "pi-loop-now-tools.mjs")} {
 		if ext != "" {
 			if err := os.WriteFile(ext, []byte("export default () => {}\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
-		h := newHarness(t, func(o *Options) { o.PiBrowserExtension, o.LoopctlBinDir = ext, bin }, "")
+		h := newHarness(t, func(o *Options) { o.PiToolsExtension, o.LoopctlBinDir = ext, bin }, "")
 		id := h.agent(func(s *agentconfig.Snapshot) { s.ChromeAccess = true })
 		if res, _ := h.exec(id, "never prompt"); res.ErrorCode != executor.ErrPiStartFailed || h.pid(id) != 0 {
 			t.Fatalf("%s extension: %+v", name, res)
@@ -424,7 +454,7 @@ func TestPiBrowserTools(t *testing.T) {
 // person's Chrome and its own tabs in the "Loop Now" group, names every tool, and says when to ask the person to hand a
 // tab over. An Agent without the switch, or a server without loopctl to run the tools, says nothing of a browser.
 func TestBrowserPromptSection(t *testing.T) {
-	entry := filepath.Join(installedHelpers(t), "pi-browser-tools.mjs")
+	entry := filepath.Join(installedHelpers(t), "pi-loop-now-tools.mjs")
 	for _, c := range []struct {
 		name          string
 		chrome, tools bool
@@ -434,7 +464,7 @@ func TestBrowserPromptSection(t *testing.T) {
 			if c.tools {
 				bin = t.TempDir()
 			}
-			h := newHarness(t, func(o *Options) { o.PiBrowserExtension, o.LoopctlBinDir = entry, bin }, "")
+			h := newHarness(t, func(o *Options) { o.PiToolsExtension, o.LoopctlBinDir = entry, bin }, "")
 			dumpFile := filepath.Join(t.TempDir(), "dump.json")
 			h.env["FAKEPI_DUMP"] = dumpFile
 			id := h.agent(func(s *agentconfig.Snapshot) { s.ChromeAccess, s.Prompt = c.chrome, "Be precise." })
@@ -472,27 +502,27 @@ func TestOpenBrowserToolCall(t *testing.T) {
 	a.ToolStarted("call_1", "Run mcp_loop-now-browser_screenshot")
 	a.ToolStarted("call_2", "execute")
 	a.ToolStarted("call_3", "loop-now-browser__read_page")
-	if got := o.find("screenshot"); got != "call_1" {
+	if got := o.find(browsertools.ServerName, "screenshot"); got != "call_1" {
 		t.Fatalf("screenshot: %q", got)
 	}
-	if got := o.find("read_page"); got != "call_3" {
+	if got := o.find(browsertools.ServerName, "read_page"); got != "call_3" {
 		t.Fatalf("read_page: %q", got)
 	}
 	a.ToolStarted("call_4", "loop-now-browser__screenshot")
-	if got := o.find("screenshot"); got != "" {
+	if got := o.find(browsertools.ServerName, "screenshot"); got != "" {
 		t.Fatalf("two open screenshots: %q", got)
 	}
 	a.ToolEnded("call_1", "Run mcp_loop-now-browser_screenshot", false)
-	if got := o.find("screenshot"); got != "call_4" {
+	if got := o.find(browsertools.ServerName, "screenshot"); got != "call_4" {
 		t.Fatalf("after one ended: %q", got)
 	}
 	a.ToolNoResult("call_4", "loop-now-browser__screenshot")
-	if got := o.find("screenshot"); got != "" {
+	if got := o.find(browsertools.ServerName, "screenshot"); got != "" {
 		t.Fatalf("none open: %q", got)
 	}
 	var none *openTools
 	sinkAdapter{s: newSink()}.ToolStarted("x", "y") // an adapter without the registry
-	if none.find("screenshot") != "" {
+	if none.find(browsertools.ServerName, "screenshot") != "" {
 		t.Fatal("a nil registry finds nothing")
 	}
 }
