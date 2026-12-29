@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { routes } from '@/app/routes'
 import { SIDEBAR_EXPANDED_PROJECTS_KEY, SIDEBAR_FOLDED_TASKS_KEY } from '@/app/sidebar-tree-state'
-import { agentsUrl, apiUrl, defaultProject, errorBody, makeActivity, makeAgent, makeMessage, makeMessagePage, makePermissionRequest, makeProject, makeRun, makeStatus, projectsUrl, toListItem } from '@/test/api'
+import { agentsUrl, apiUrl, defaultProject, errorBody, makeActivity, makeAgent, makeMessage, makeMessagePage, makePermissionRequest, makeProject, makeRun, makeStatus, makeTaskStep, projectsUrl, toListItem } from '@/test/api'
 import { agentParty, consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
@@ -124,6 +124,33 @@ describe('Rows of Agents', () => {
     expect(face('loop-now-web')).toHaveClass('grayscale')
   })
 
+  it('work in tasks turns the rows of the tasks, not the Agent’s: its tooltip names every task it is in', async () => {
+    const [seven, nine] = [makeTask(7, 'Pin notes'), makeTask(9, 'Share notes')]
+    const agents = [{ ...toListItem(main), taskSteps: [makeTaskStep({ taskId: seven.id }), makeTaskStep({ taskId: nine.id, number: 9, stepTitle: 'Merge' })] }]
+    setup({ agents, tasks: [seven, nine] })
+    const link = await within(await findProjectAgentsList()).findByRole('link', { name: /^loop-now-main/ })
+    expect(link).toHaveAttribute('data-tone', 'rest')
+    expect(link.querySelector('[data-status-spinner]')).toBeNull()
+    expect(link.querySelector('[data-agent-face]')).toHaveClass('grayscale')
+    expect(link.querySelector('[data-agent-face]')).toHaveAttribute('data-mood', 'idle')
+    expect(link).toHaveAttribute('title', 'loop-now-main\nManager\nNo messages yet\nWorking on #7: Review\nWorking on #9: Merge\nClaude Code')
+    expect(link).toHaveAccessibleName('loop-now-main · Manager · No messages yet · Working on #7: Review · Working on #9: Merge · Claude Code')
+    for (const name of [/^#7 Pin notes/, /^#9 Share notes/]) expect(await screen.findByRole('link', { name })).toHaveAttribute('data-tone', 'busy')
+  })
+
+  it('a reply not seen yet keeps its dot, and a reply being written its spinner, while the Agent works in a task', async () => {
+    const taskSteps = [makeTaskStep()]
+    const { state, client } = setup({ agents: [{ ...toListItem(main), taskSteps, activity: makeActivity({ state: 'done', at, text: 'Merged.', unseen: true }) }] })
+    const link = await within(await findProjectAgentsList()).findByRole('link', { name: /^loop-now-main/ })
+    expect(link).toHaveAttribute('data-tone', 'fresh')
+    expect(link).toHaveAccessibleName(/New reply, not seen yet .+ · Merged\. · Working on #7: Review · /)
+    state.agents = [{ ...toListItem(main), taskSteps, busy: true, activity: makeActivity({ state: 'busy', at }) }]
+    await client.invalidateQueries({ queryKey: ['agents'] })
+    await waitFor(() => expect(link).toHaveAttribute('data-tone', 'busy'))
+    expect(link).toHaveAccessibleName('loop-now-main · Manager · Working · Thinking · Working on #7: Review · Claude Code')
+    expect(link.querySelector('[data-agent-face]')).not.toHaveClass('grayscale')
+  })
+
   it('a message to the person that was not read marks the row as new, with its first line', async () => {
     const note = makeInboxMessage({ from: agentParty(main), to: consoleParty, text: 'The release is out', whenBusy: null })
     const link = await row({}, {}, [note])
@@ -172,9 +199,14 @@ describe('Rows of tasks', () => {
 
   it('one that waits for the person has an amber dot in the place of its steps', async () => {
     const task = makeTask(7, 'The new left side', { status: 'waiting', currentAgentId: web.id, currentNodes: [{ nodeRunId: 'n1', stepId: 'review', stepTitle: 'Review', agentId: web.id, branch: null }], steps: [{ id: 'plan', state: 'done' }, { id: 'review', state: 'current' }] })
-    setup({ tasks: [task], messages: [ask('How many?', ['3'], web, { taskId: task.id, nodeRunId: 'n1', runtimeId: 'r1' })] })
+    const asks = { ...toListItem(web), taskSteps: [makeTaskStep({ taskId: task.id, waiting: true })] }
+    setup({ tasks: [task], agents: [toListItem(main), asks], messages: [ask('How many?', ['3'], web, { taskId: task.id, nodeRunId: 'n1', runtimeId: 'r1' })] })
     const link = await screen.findByRole('link', { name: /^#7 The new left side/ })
     await waitFor(() => expect(link).toHaveAttribute('data-tone', 'wait'))
+    // Its Agent's conversation has nothing to answer.
+    const agent = await within(await findProjectAgentsList()).findByRole('link', { name: /^loop-now-web/ })
+    expect(agent).toHaveAttribute('data-tone', 'rest')
+    expect(agent).toHaveAccessibleName(/Waits for you in #7: Review/)
     expect(link).toHaveAccessibleName(/Review waits for you/)
     expect(link.querySelector('[data-dot]')).toHaveClass('bg-attention-dot')
     expect(link).not.toHaveTextContent('1/2')

@@ -366,36 +366,125 @@ func taskNotRunning(id, refusal string) error {
 	return nil
 }
 
-// Commands asks Claude Code for its commands and Skills (control request initialize, which also answers after the
-// first turn began). It needs no model call.
-func (c *Client) Commands(ctx context.Context) ([]Command, error) {
+// initialize sends the control request initialize (which also answers after the first turn began, and needs no model
+// call) and reads its answer into out.
+func (c *Client) initialize(ctx context.Context, out any) error {
 	r, err := c.control(ctx, "loop-now-initialize-", map[string]any{"subtype": "initialize"})
-	if err != nil {
-		return nil, err
-	}
-	if !r.ok {
-		return nil, fmt.Errorf("ccstream: Claude Code refused initialize: %s", r.err)
-	}
-	var out struct {
-		Commands []Command `json:"commands"`
-	}
-	if err := json.Unmarshal(r.response, &out); err != nil {
-		return nil, fmt.Errorf("ccstream: parse the answer to initialize: %w", err)
-	}
-	return out.Commands, nil
-}
-
-// SetModel switches the model of the session's next turns (control request set_model, as the Agent SDK's setModel
-// sends it; measured on claude 2.1.333). An unknown model is refused.
-func (c *Client) SetModel(ctx context.Context, model string) error {
-	r, err := c.control(ctx, "loop-now-set-model-", map[string]any{"subtype": "set_model", "model": model})
 	if err != nil {
 		return err
 	}
 	if !r.ok {
-		return fmt.Errorf("ccstream: Claude Code refused set_model %s: %s", model, r.err)
+		return fmt.Errorf("ccstream: Claude Code refused initialize: %s", r.err)
+	}
+	if err := json.Unmarshal(r.response, out); err != nil {
+		return fmt.Errorf("ccstream: parse the answer to initialize: %w", err)
 	}
 	return nil
+}
+
+// Commands asks Claude Code for its commands and Skills.
+func (c *Client) Commands(ctx context.Context) ([]Command, error) {
+	var out struct {
+		Commands []Command `json:"commands"`
+	}
+	if err := c.initialize(ctx, &out); err != nil {
+		return nil, err
+	}
+	return out.Commands, nil
+}
+
+// Model is one row of the models Claude Code offers its login: Value is what --model takes (a name such as opus, or a
+// version's id), ResolvedModel the id of the version it runs; Efforts are its --effort values, none when it has none.
+type Model struct {
+	Value         string   `json:"value"`
+	ResolvedModel string   `json:"resolvedModel"`
+	DisplayName   string   `json:"displayName"`
+	Efforts       []string `json:"supportedEffortLevels"`
+}
+
+// ModelList is what Claude Code offers. LoggedOut means that it has no login: the list is then not an account's. An older
+// claude gives no models.
+type ModelList struct {
+	Version   string
+	LoggedOut bool
+	Models    []Model
+}
+
+// Models asks Claude Code for the models it offers. A claude started with a --model it does not know adds that name to
+// the list (measured on 2.1.356), so ask one started without.
+func (c *Client) Models(ctx context.Context) (ModelList, error) {
+	var out struct {
+		Version string  `json:"claude_code_version"`
+		Models  []Model `json:"models"`
+		Account struct {
+			TokenSource  string `json:"tokenSource"`
+			APIKeySource string `json:"apiKeySource"`
+			APIProvider  string `json:"apiProvider"`
+		} `json:"account"`
+	}
+	if err := c.initialize(ctx, &out); err != nil {
+		return ModelList{}, err
+	}
+	a := out.Account
+	// Signed out, 2.1.356 says tokenSource none and nothing of a key. With an API key it says none too, with the key's
+	// source beside it; on another provider (Amazon Bedrock) it names the provider only.
+	none := func(source string) bool { return source == "" || source == "none" }
+	return ModelList{Version: out.Version, Models: out.Models,
+		LoggedOut: a.TokenSource == "none" && none(a.APIKeySource) && (a.APIProvider == "" || a.APIProvider == "firstParty")}, nil
+}
+
+// ContextWindow asks Claude Code how large the context of a model is; 0 when it does not say. The model is chosen for the
+// question by the session's flag settings, which change nothing on disk: set_model would do too, but sends a model
+// request to check a version's id (measured on 2.1.356), and this must cost nothing.
+func (c *Client) ContextWindow(ctx context.Context, model string) (int, error) {
+	r, err := c.control(ctx, "loop-now-size-model-", map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"model": model}})
+	if err != nil || !r.ok {
+		return 0, err
+	}
+	if r, err = c.control(ctx, "loop-now-size-", map[string]any{"subtype": "get_context_usage"}); err != nil || !r.ok {
+		return 0, err
+	}
+	var out struct {
+		RawMaxTokens int `json:"rawMaxTokens"`
+	}
+	if json.Unmarshal(r.response, &out) != nil {
+		return 0, nil
+	}
+	return max(out.RawMaxTokens, 0), nil
+}
+
+// AppliedModel is the id of the model the session really runs, as Claude Code has worked it out from --model, its
+// settings and the versions it has retired; empty when it does not say.
+func (c *Client) AppliedModel(ctx context.Context) (string, error) {
+	r, err := c.control(ctx, "loop-now-settings-", map[string]any{"subtype": "get_settings"})
+	if err != nil || !r.ok {
+		return "", err
+	}
+	var out struct {
+		Applied struct {
+			Model string `json:"model"`
+		} `json:"applied"`
+	}
+	_ = json.Unmarshal(r.response, &out)
+	return out.Applied.Model, nil
+}
+
+// SetModel switches the model of the session's next turns (control request set_model, as the Agent SDK's setModel
+// sends it; measured on claude 2.1.333) and returns the id of the model they run on, as Claude Code answers it (empty
+// when it does not say). An unknown model is refused.
+func (c *Client) SetModel(ctx context.Context, model string) (string, error) {
+	r, err := c.control(ctx, "loop-now-set-model-", map[string]any{"subtype": "set_model", "model": model})
+	if err != nil {
+		return "", err
+	}
+	if !r.ok {
+		return "", fmt.Errorf("ccstream: Claude Code refused set_model %s: %s", model, r.err)
+	}
+	var out struct {
+		Model string `json:"model"`
+	}
+	_ = json.Unmarshal(r.response, &out)
+	return out.Model, nil
 }
 
 // SetEffort switches the effort of the session's next turns (control request apply_flag_settings with effortLevel, which

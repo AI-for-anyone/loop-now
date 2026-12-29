@@ -230,9 +230,10 @@ export interface paths {
         };
         /**
          * The model providers of the runtimes, as their CLIs on this computer list them
-         * @description Each runtime's providers and models, read from its CLI on this computer for its own login: Claude Code's fixed
-         *     aliases; the providers and models the Pi, Codex, Grok and Antigravity installed here list (re-read in the
-         *     background; a model a CLI listed before and leaves out for a while is kept, see RunErrorCode model_not_listed);
+         * @description Each runtime's providers and models, read from its CLI on this computer for its own login: the providers and
+         *     models the Pi, Claude Code, Codex, Grok and Antigravity installed here list (re-read in the background; a model
+         *     a CLI listed before and leaves out for a while is kept, see RunErrorCode model_not_listed). Claude Code's always
+         *     have the four names that move on to the newest version by themselves (Model.followsLatest);
          *     one default model for each local ACP command. A runtime that is not installed, or not logged in, lists none.
          *     There is no version number or push event; the console reads it again after the runtimes change.
          *     With include=models, every provider also carries its models, so a picker can search all models at once.
@@ -5451,7 +5452,7 @@ export interface components {
          *     - runtime_start_failed: the runtime's CLI exited before the first turn started, or timed out while starting (the message includes the version and the tail of the error output)
          *     - runtime_exited: the runtime's CLI process exited unexpectedly during this turn
          *     - runtime_error: the runtime's CLI reported that this turn ended with an error (such as the usage limit being used up)
-         *     - model_not_listed: the turn did not start because the Agent's model, or its thinking level, is not in its runtime's model list: the runtime's CLI (such as Pi, Codex or Antigravity) does not list it now and has not listed it lately. A model the CLI listed before and leaves out for a while is kept and still runs. The message names the runtime and the model; try again shortly or choose another model
+         *     - model_not_listed: the turn did not start because the Agent's model, or its thinking level, is not in its runtime's model list: the runtime's CLI (such as Pi, Codex or Antigravity) does not list it now and has not listed it lately, or Claude Code would run another version in its place. A model the CLI listed before and leaves out for a while is kept and still runs. The message names the runtime and the model; try again shortly or choose another model
          * @enum {string}
          */
         RunErrorCode: "credential_unavailable" | "cli_install_failed" | "workspace_sync_failed" | "session_missing" | "pi_start_failed" | "pi_exited" | "pi_error" | "internal_error" | "plugin_blocked" | "image_unsupported" | "runtime_unavailable" | "runtime_login_required" | "runtime_start_failed" | "runtime_exited" | "runtime_error" | "model_not_listed";
@@ -6360,9 +6361,26 @@ export interface components {
             serviceTiers?: components["schemas"]["ModelServiceTier"][];
             /** @description The speed a message runs at when the Agent has none chosen (serviceTier null), given together with serviceTiers; the one in the person's own Codex settings when the model has it, else default. It follows those settings as the model list is read again. */
             defaultServiceTier?: components["schemas"]["CodexServiceTier"];
+            /**
+             * @description Present only on a model that is a name for its family's newest version (such as Claude Code's opus): it moves
+             *     on by itself when the runtime's CLI has a newer one. Absent on every other model, which stays the version it
+             *     is. A provider that has both lists the names first. now is the version it stands for at present, null when
+             *     the CLI does not say; its id is usually also the id of a model of its own in the same list.
+             */
+            followsLatest?: {
+                now: components["schemas"]["ModelVersion"] | null;
+            };
+            /** @description The model's context window in tokens; 0 when it is not known (most CLIs do not list it) */
             contextWindow: number;
+            /** @description The most tokens one answer can have; 0 when it is not known */
             maxTokens: number;
             input: string[];
+        };
+        ModelVersion: {
+            /** @description The version's own id, such as claude-opus-5-6 */
+            id: string;
+            /** @description Its name, such as Claude Opus 5.6 */
+            name: string;
         };
         CliName: string;
         CliTemplateField: {
@@ -6440,6 +6458,13 @@ export interface components {
             /** @description How many background tasks run on the Agent's runtime process (see AgentStatus.backgroundTasks); the Agent can be idle while they run */
             backgroundTaskCount: number;
             activity: components["schemas"]["AgentActivity"];
+            /**
+             * @description The steps the Agent has in tasks now, one for each task, the lowest task number first: a step it works on, one
+             *     that sleeps, and one whose approval or question waits for the person. Only this tells of its work in tasks:
+             *     activity, busy, backgroundTaskCount and sleep are about its own conversation.
+             *     A plugin token without the scope tasks.read always reads an empty list here.
+             */
+            taskSteps: components["schemas"]["AgentTaskStep"][];
             sessionState: components["schemas"]["SessionState"];
             /** Format: date-time */
             createdAt: string;
@@ -6447,15 +6472,14 @@ export interface components {
             updatedAt: string;
         };
         /**
-         * @description What an Agent does now or did last, enough for one line in a list. It covers the Agent's conversation and the
-         *     steps it does in tasks, and is the first of these that is true:
-         *     - `waiting`: an approval or a question of the Agent is open and waits for the person; of several, the one asked
-         *       first;
-         *     - `busy`: its conversation works on a reply or on `/compact`; else a task's step does;
-         *     - `failed` or `done`: how the last reply of its conversation ended. `failed` is a reply that ended with an error
-         *       or was cut off by a server restart; every other end is `done`, also a reply the person stopped or a new
-         *       message interrupted. `/compact` and queued messages that never ran are no replies; how a task's step ended is
-         *       not shown here (see the task);
+         * @description What an Agent does now or did last in its own conversation, enough for one line in a list. What it does in tasks
+         *     is not part of it (see AgentListItem.taskSteps). It is the first of these that is true:
+         *     - `waiting`: an approval or a question of the conversation is open and waits for the person; of several, the one
+         *       asked first;
+         *     - `busy`: it works on a reply or on `/compact`;
+         *     - `failed` or `done`: how the last reply ended. `failed` is a reply that ended with an error or was cut off by a
+         *       server restart; every other end is `done`, also a reply the person stopped or a new message interrupted.
+         *       `/compact` and queued messages that never ran are no replies;
          *     - `none`: it has no reply yet.
          */
         AgentActivity: {
@@ -6484,22 +6508,23 @@ export interface components {
             text: string | null;
             /**
              * Format: uuid
-             * @description The run that asked, works or ended; for a task's step, the run of that step's turn. Null for none, and for a question that no run asked.
+             * @description The run that asked, works or ended. Null for none, and for a question that no run asked.
              */
             runId: string | null;
-            /** @description The task whose step this is about; null when it is about the conversation. A plugin token without the scope tasks.read always reads null here. */
-            task: components["schemas"]["AgentActivityTask"] | null;
             /** @description The last reply (state failed or done) ended after what the person has seen of the conversation (markAgentSeen). False in every other state. */
             unseen: boolean;
         };
-        /** @description The task, and its step, that an Agent's activity is about */
-        AgentActivityTask: {
+        /** @description A step an Agent has in a task now */
+        AgentTaskStep: {
             /** Format: uuid */
-            id: string;
+            taskId: string;
             /** @description The task's number (TaskSummary.number) */
             number: number;
+            /** @description The task's title */
             title: string;
             stepTitle: string;
+            /** @description An approval or a question of the step is open and waits for the person */
+            waiting: boolean;
         };
         /** @description How far the person has seen an Agent's conversation (markAgentSeen) */
         AgentSeen: {

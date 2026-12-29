@@ -17,13 +17,13 @@ export function shortModelName(model: { id: string; name?: string | null } | str
   const lower = slug.toLowerCase()
 
   // Anthropic Claude family: "Claude Sonnet 4.5" / "claude-sonnet-4-5" / "claude-3-7-sonnet" / "haiku" -> "Sonnet 4.5", "Haiku"
-  const claudeNew = lower.match(/^(?:claude[-_\s]+)?(opus|sonnet|haiku)(?:[-_\s]+(\d+(?:[.-]\d+)?))?$/)
+  const claudeNew = lower.match(/^(?:claude[-_\s]+)?(fable|opus|sonnet|haiku)(?:[-_\s]+(\d+(?:[.-]\d+)?))?$/)
   if (claudeNew) {
     const tier = claudeNew[1][0].toUpperCase() + claudeNew[1].slice(1)
     const ver = claudeNew[2]?.replace(/-/g, '.')
     return ver ? `${tier} ${ver}` : tier
   }
-  const claudeLegacy = lower.match(/^claude[-_\s]+(\d+(?:[.-]\d+)?)[-_\s]+(opus|sonnet|haiku)$/)
+  const claudeLegacy = lower.match(/^claude[-_\s]+(\d+(?:[.-]\d+)?)[-_\s]+(fable|opus|sonnet|haiku)$/)
   if (claudeLegacy) {
     const tier = claudeLegacy[2][0].toUpperCase() + claudeLegacy[2].slice(1)
     return `${tier} ${claudeLegacy[1].replace(/-/g, '.')}`
@@ -89,7 +89,7 @@ export function shortModelName(model: { id: string; name?: string | null } | str
   // Fallback: clean display name if provided (strip redundant "Claude " prefix & "(latest)"), otherwise cleaned slug.
   if (rawName) {
     const trimmed = rawName
-      .replace(/^Claude\s+(?=(?:Opus|Sonnet|Haiku)\b)/i, '')
+      .replace(/^Claude\s+(?=(?:Fable|Opus|Sonnet|Haiku)\b)/i, '')
       .replace(LATEST_TAG, '')
       .replace(PREVIEW_SUFFIX, '')
       .trim()

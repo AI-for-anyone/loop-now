@@ -76,9 +76,20 @@ describe('changes of who runs it, in the conversation', () => {
     })
     const dividers = screen.getAllByRole('separator', { name: /^Model changed/ })
     expect(dividers).toHaveLength(1)
-    expect(dividers[0]).toHaveAccessibleName('Model changed from anthropic · claude-sonnet-4-5 to openrouter · openai/gpt-5')
+    expect(dividers[0]).toHaveAccessibleName('Model changed from anthropic · Sonnet 4.5 to openrouter · GPT-5')
+    expect(dividers[0]).toHaveAttribute('title', 'anthropic · claude-sonnet-4-5 → openrouter · openai/gpt-5')
     expect(follows(screen.getByText('Still Sonnet'), dividers[0])).toBe(true)
     expect(follows(dividers[0], screen.getByText('On GPT'))).toBe(true)
+  })
+
+  it('a change of model names the models as the button under the message box does: the newest one by its name, a version by its number', async () => {
+    await renderChat({ messages: [...turn('Newest', claude('fable')), ...turn('A version', claude('claude-fable-5-1')), ...turn('Dated', claude('claude-haiku-4-5-20251001')), ...turn('Same short name', claude('claude-haiku-4-5'))] })
+    const dividers = screen.getAllByRole('separator', { name: /^Model changed/ })
+    expect(dividers.map((divider) => divider.getAttribute('aria-label'))).toEqual([
+      'Model changed from Fable to Fable 5.1',
+      'Model changed from Fable 5.1 to Haiku 4.5',
+      'Model changed from claude-haiku-4-5-20251001 to claude-haiku-4-5',
+    ])
   })
 
   it('a turn whose CLI process was restarted on the updated CLI has a platform stamp before it, after the change of model', async () => {

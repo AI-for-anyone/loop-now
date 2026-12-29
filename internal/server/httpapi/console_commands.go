@@ -49,7 +49,7 @@ func (s *Server) platformConsoleCommand(r *http.Request, agentID uuid.UUID, text
 		if err != nil {
 			return out, true, err
 		}
-		thinking, err := s.Models.ResolveThinking(agent.ModelProvider, agent.ModelID, agent.ThinkingLevel)
+		thinking, err := s.Models.Snapshot().RunThinking(agent.ModelProvider, agent.ModelID, agent.ThinkingLevel)
 		if notListed := (*modelcatalog.NotListedError)(nil); errors.As(err, &notListed) {
 			return out, true, apperr.Conflict(apperr.CodeConsoleCommandFailed, notListed.Error())
 		}

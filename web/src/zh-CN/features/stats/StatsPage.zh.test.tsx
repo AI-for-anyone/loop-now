@@ -268,4 +268,28 @@ describe('CLI plan figures in Chinese', () => {
     expect(await screen.findByText('本次读取失败，以下为旧结果（刚刚）')).toBeInTheDocument()
     expect(screen.getByText('本次读取失败，以下为旧结果（2 分钟前）')).toBeInTheDocument()
   })
+
+  it('keeps the rest folded and says when a folded limit is low or used up', async () => {
+    window.localStorage.clear()
+    const refs = Object.fromEntries(NAMES.map((name) => [name, { agentId: name, projectId: null }])) as Record<StatsAgentName, StatsAgentRef>
+    const windows: Schemas['RuntimeQuotaWindow'][] = [
+      { period: 'week', scope: null, detail: null, remainingPercent: 77, resetsAt: null },
+      { period: 'five_hours', scope: null, detail: null, remainingPercent: 8, resetsAt: null },
+      { period: 'week', scope: 'Fable', detail: null, remainingPercent: 0, resetsAt: null },
+    ]
+    server.use(
+      ...baseHandlers(),
+      http.get(apiUrl('/stats'), () => HttpResponse.json(statsFixture(refs))),
+      http.get(apiUrl('/runtime-quotas'), () =>
+        HttpResponse.json({ quotas: [{ runtime: 'claude-code', reading: false, reason: null, readAt: new Date().toISOString(), windows }] }),
+      ),
+    )
+    renderRoutes(routes, '/stats?tab=usage')
+
+    expect(await screen.findByText('本周剩 77%')).toBeInTheDocument()
+    expect(screen.getByText('5 小时 偏低 8%')).toBeInTheDocument()
+    expect(screen.getByText('Fable 用完')).toBeInTheDocument()
+    expect(screen.queryByText('5 小时剩 8%')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Claude Code 的其它额度' })).toHaveAttribute('aria-expanded', 'false')
+  })
 })

@@ -206,7 +206,12 @@ func (s *Service) UpdateAgent(ctx context.Context, id uuid.UUID, p AgentPatch) (
 				}
 			}
 			if a.ThinkingLevel != nil {
-				if _, err := s.Models.ResolveThinking(a.ModelProvider, a.ModelID, a.ThinkingLevel); err != nil {
+				// A saved level that is not being chosen now has to be one the Agent can go on with.
+				check := s.Models.Snapshot().RunThinking
+				if p.Provider != nil || p.ThinkingLevelSet {
+					check = s.Models.ResolveThinking
+				}
+				if _, err := check(a.ModelProvider, a.ModelID, a.ThinkingLevel); err != nil {
 					return apperr.Invalid("thinkingLevel", err.Error())
 				}
 			}

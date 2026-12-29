@@ -71,7 +71,7 @@ func TestConversationImportEndpoints(t *testing.T) {
 	writeClaudeSession(t, projects, id, cwd, "hello there")
 	e.api.ConvImport = &convimport.Service{Store: e.st, ClaudeProjects: func(context.Context) string { return projects },
 		CodexHome: func() string { return filepath.Join(home, ".codex") }, WorkRoot: t.TempDir(), OrgID: e.dc.Organization.ID,
-		Models: modelcatalog.New([]modelcatalog.Provider{modelcatalog.ClaudeCodeProvider()})}
+		Models: modelcatalog.New([]modelcatalog.Provider{modelcatalog.ClaudeCodeProvider(nil)})}
 	started := decode[apitypes.ConversationScan](t, e.expect(202, "POST", "/conversation-scans", map[string]any{}))
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if decode[apitypes.ConversationScan](t, e.expect(200, "GET", "/conversation-scans/"+started.OperationID, nil)).State != "running" {
@@ -106,7 +106,7 @@ func TestAgentWorkingFolderSettings(t *testing.T) {
 	e := newEnv(t)
 	e.api.Config.Models = modelcatalog.New([]modelcatalog.Provider{
 		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X", Input: []string{"text"}}}},
-		modelcatalog.ClaudeCodeProvider()})
+		modelcatalog.ClaudeCodeProvider(nil)})
 	dir := t.TempDir()
 	pi := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "pi", "model": map[string]any{"provider": "anthropic", "modelId": "claude-x"}, "workingDirectory": dir}))
 	if pi.Runtime != "pi" || pi.WorkingDirectory == nil || *pi.WorkingDirectory != dir {

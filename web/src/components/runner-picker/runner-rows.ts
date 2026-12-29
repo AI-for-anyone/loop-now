@@ -8,7 +8,11 @@ type Model = Schemas['Model']
 export type Row =
   // matched: while searching, how many of the provider's models the search found.
   | { kind: 'provider'; key: string; provider: Provider; expanded: boolean; matched: number | null }
-  | { kind: 'model'; key: string; provider: Provider; model: Model; grouped: boolean }
+  | { kind: 'model'; key: string; provider: Provider; model: Model; grouped: boolean; section: Section }
+
+// Where a list has both names that follow the newest version (Model.followsLatest) and versions that stay as they are, its models are drawn
+// in these two groups, each under a heading; null in every other list. A heading is not a row: the keyboard moves from model to model.
+export type Section = 'latest' | 'version' | null
 
 export const providerKey = (providerId: string) => `p:${providerId}`
 export const modelKey = (providerId: string, modelId: string) => `m:${providerId}/${modelId}`
@@ -16,6 +20,20 @@ export const modelKey = (providerId: string, modelId: string) => `m:${providerId
 const words = (query: string) => query.trim().toLowerCase().split(/\s+/).filter(Boolean)
 const haystack = (provider: Provider, model?: Model) => [provider.id, provider.name ?? '', model?.name ?? '', model?.id ?? ''].join(' ').toLowerCase()
 const matches = (terms: string[], text: string) => terms.every((term) => text.includes(term))
+
+// Whether a list is drawn in the two groups: it has names that follow the newest version, and versions.
+export const inSections = (models: readonly Model[]) => models.some((model) => model.followsLatest) && models.some((model) => !model.followsLatest)
+
+// A name that follows the newest version, without the "(latest)" its group's heading already says: Claude Opus.
+export const followingName = (model: Model) => model.name.replace(/\s*\(latest\)$/i, '')
+
+// The version such a name stands for now, without the words the name already says: 5.6. Null when it is not known.
+export function versionNow(model: Model): string | null {
+  const now = model.followsLatest?.now
+  if (!now) return null
+  const name = `${followingName(model)} `
+  return now.name.startsWith(name) ? now.name.slice(name.length) : now.name
+}
 
 export interface RowsInput {
   providers: readonly Provider[]
@@ -35,6 +53,8 @@ export function buildRows({ providers, models, expanded, grouped, query, limit }
   for (const provider of providers) {
     const list = models.get(provider.id)
     const open = terms.length > 0 || expanded.has(provider.id)
+    // Told from the whole list, so a search that leaves one group keeps that group's heading.
+    const sections = !grouped && inSections(list ?? [])
     const found = terms.length === 0 ? (list ?? []) : (list ?? []).filter((model) => matches(terms, haystack(provider, model)))
     if (grouped) {
       const show = terms.length === 0 || found.length > 0 || (list === undefined && matches(terms, haystack(provider)))
@@ -48,7 +68,7 @@ export function buildRows({ providers, models, expanded, grouped, query, limit }
         continue
       }
       shown += 1
-      rows.push({ kind: 'model', key: modelKey(provider.id, model.id), provider, model, grouped })
+      rows.push({ kind: 'model', key: modelKey(provider.id, model.id), provider, model, grouped, section: sections ? (model.followsLatest ? 'latest' : 'version') : null })
     }
   }
   return { rows, hidden }

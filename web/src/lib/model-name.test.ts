@@ -7,6 +7,10 @@ describe('shortModelName', () => {
     expect(shortModelName({ id: 'claude-sonnet-4-5-20250929', name: 'Claude Sonnet 4.5' })).toBe('Sonnet 4.5')
     expect(shortModelName({ id: 'claude-opus-4-1', name: 'Claude Opus 4.1' })).toBe('Opus 4.1')
     expect(shortModelName({ id: 'haiku', name: 'Claude Haiku (latest)' })).toBe('Haiku')
+    expect(shortModelName({ id: 'fable', name: 'Claude Fable (latest)' })).toBe('Fable')
+    expect(shortModelName({ id: 'claude-fable-5-2', name: 'Claude Fable 5.2' })).toBe('Fable 5.2')
+    expect(shortModelName('claude-fable-5')).toBe('Fable 5')
+    expect(shortModelName({ id: 'us.anthropic.claude-fable-5-2-v1:0', name: 'Claude Fable 5.2' })).toBe('Fable 5.2')
     expect(shortModelName({ id: 'claude-3-7-sonnet-20250219', name: 'Claude 3.7 Sonnet' })).toBe('Sonnet 3.7')
   })
 

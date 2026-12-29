@@ -22,7 +22,7 @@ func localAgentsEnv(t *testing.T) *env {
 	e := newEnv(t)
 	e.svc.Models = modelcatalog.New([]modelcatalog.Provider{
 		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X"}}},
-		modelcatalog.ClaudeCodeProvider(),
+		modelcatalog.ClaudeCodeProvider(nil),
 		modelcatalog.CodexProvider([]modelcatalog.CodexModel{{ID: "gpt-6", Name: "GPT-6"}}),
 	})
 	return e

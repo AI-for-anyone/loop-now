@@ -95,14 +95,29 @@ function activeCounts(projectId: string | null): Schemas['TaskCounts'] {
   return counts
 }
 
+// Claude Code's models: the names that follow the newest version, and versions that stay.
+const claudeModel = (id: string, name: string): Schemas['Model'] => ({ id, name, reasoning: true, contextWindow: 1_000_000, maxTokens: 64_000, input: ['text', 'image'] })
+const claudeLatest = (id: string, name: string, version: string): Schemas['Model'] => ({
+  ...claudeModel(id, `${name} (latest)`),
+  followsLatest: { now: { id: `claude-${id}-${version.replace('.', '-')}`, name: `${name} ${version}` } },
+})
+
 // The model providers of the two sample Agents, with the runtime that runs each and its models.
 const providers: { id: string; runtime: Schemas['AgentRuntime']; models: Schemas['Model'][] }[] = [
   {
     id: 'claude-code',
     runtime: 'claude-code',
     models: [
-      { id: 'opus', name: 'Claude Opus', reasoning: true, contextWindow: 200_000, maxTokens: 32_000, input: ['text', 'image'] },
-      { id: 'sonnet', name: 'Claude Sonnet', reasoning: true, contextWindow: 200_000, maxTokens: 64_000, input: ['text', 'image'] },
+      claudeLatest('fable', 'Claude Fable', '5.2'),
+      claudeLatest('opus', 'Claude Opus', '5.6'),
+      claudeLatest('sonnet', 'Claude Sonnet', '5.6'),
+      claudeLatest('haiku', 'Claude Haiku', '5.5'),
+      claudeModel('claude-fable-5-2', 'Claude Fable 5.2'),
+      claudeModel('claude-opus-5-6', 'Claude Opus 5.6'),
+      claudeModel('claude-opus-5-5', 'Claude Opus 5.5'),
+      claudeModel('claude-sonnet-5-6', 'Claude Sonnet 5.6'),
+      claudeModel('claude-sonnet-5-5', 'Claude Sonnet 5.5'),
+      claudeModel('claude-haiku-5-5', 'Claude Haiku 5.5'),
     ],
   },
   { id: 'codex-cli', runtime: 'codex', models: [{ id: 'gpt-5.5-codex', name: 'GPT-5.5-Codex', reasoning: true, contextWindow: 400_000, maxTokens: 128_000, input: ['text', 'image'] }] },

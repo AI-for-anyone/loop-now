@@ -1,7 +1,7 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { t } from '@/i18n'
 import { apiUrl } from '@/test/api'
@@ -33,6 +33,22 @@ function setupStats(quotas: Schemas['RuntimeQuota'][], statsReport: Schemas['Sta
     http.get(apiUrl('/runtime-quotas'), () => HttpResponse.json({ quotas } satisfies Schemas['RuntimeQuotaList'])),
   )
 }
+
+type Window = Schemas['RuntimeQuotaWindow']
+
+const limit = (overrides: Partial<Window>): Window => ({ period: 'week', scope: null, detail: null, remainingPercent: 77, resetsAt: null, ...overrides })
+
+const read = (runtime: Schemas['AgentRuntime'], windows: Window[]): Schemas['RuntimeQuota'] => ({
+  runtime,
+  reading: false,
+  reason: null,
+  readAt: new Date(Date.now() - 60_000).toISOString(),
+  windows,
+})
+
+const arrow = (name: string) => screen.getByRole('button', { name: t.stats.quotas.more(name) })
+
+beforeEach(() => window.localStorage.clear())
 
 describe('StatsPage runtime quotas block', () => {
   it('renders CLI quotas on the first tab with scopes, reset times, filter note, and omits not_found', async () => {
@@ -81,6 +97,14 @@ describe('StatsPage runtime quotas block', () => {
     expect(screen.getByText('Logins on this computer; unaffected by project or period')).toBeInTheDocument()
     expect(screen.getByText('Claude Code')).toBeInTheDocument()
     expect(screen.getByText('53% left this week')).toBeInTheDocument()
+    for (const folded of ['Fable', '30% left this week', '82% left (5h)', 'Gemini 3 Pro, Gemini 3 Flash', 'Claude and GPT models']) {
+      expect(screen.queryByText(folded)).not.toBeInTheDocument()
+    }
+    expect(screen.getByText('97% left this week')).toBeInTheDocument()
+    expect(screen.getByText('Gemini Models')).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(arrow('Claude Code'))
+    await user.click(arrow('Antigravity'))
     expect(screen.getByText('Fable')).toBeInTheDocument()
     expect(screen.getByText('30% left this week')).toBeInTheDocument()
     expect(screen.getByText('82% left (5h)')).toBeInTheDocument()
@@ -183,6 +207,7 @@ describe('StatsPage runtime quotas block', () => {
     renderStats('/stats?tab=usage')
 
     expect(await screen.findByText(t.stats.quotas.resetsDate(reset.toISOString()))).toBeInTheDocument()
+    await userEvent.click(arrow('Codex'))
     expect(screen.getByText('Low').parentElement?.querySelector('svg')).toBeInTheDocument()
     expect(screen.getByText('14% left (5h)', { exact: false })).toBeInTheDocument()
     expect(screen.getByText('79% left this week')).toBeInTheDocument()
@@ -208,6 +233,7 @@ describe('StatsPage runtime quotas block', () => {
     const { container } = renderStats('/stats?tab=usage')
 
     expect(await screen.findByText('20% left this week')).toBeInTheDocument()
+    await userEvent.click(arrow('Antigravity'))
     expect(screen.getByText('21% left this week')).toBeInTheDocument()
     expect(container.querySelectorAll('.bg-attention')).toHaveLength(2)
     expect(container.querySelectorAll('[data-quota-level="low"] svg')).toHaveLength(2)
@@ -273,5 +299,87 @@ describe('StatsPage runtime quotas block', () => {
     await waitFor(() => expect(screen.getByText('48% left this week')).toBeInTheDocument(), { timeout: 3000 })
     expect(requests).toEqual([null, 'true', null])
     expect(afterRefreshPolls).toBe(1)
+  })
+
+  it('gives an arrow only to a CLI with something folded', async () => {
+    setupStats([
+      read('claude-code', [limit({}), limit({ period: 'five_hours', remainingPercent: 82 })]),
+      read('codex', [limit({ remainingPercent: 90 })]),
+      read('grok', [limit({ period: 'five_hours', remainingPercent: 61 })]),
+    ])
+    renderStats('/stats?tab=usage')
+
+    expect(await screen.findByText('90% left this week')).toBeInTheDocument()
+    expect(screen.getByText('61% left (5h)')).toBeInTheDocument()
+    expect(arrow('Claude Code')).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: t.stats.quotas.more('Codex') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t.stats.quotas.more('Grok') })).not.toBeInTheDocument()
+  })
+
+  it('says on the folded line which folded limits are low or used up, and leaves it to their own lines once open', async () => {
+    setupStats([
+      read('claude-code', [limit({}), limit({ period: 'five_hours', remainingPercent: 8 }), limit({ scope: 'Fable', remainingPercent: 0 })]),
+      read('codex', [limit({ remainingPercent: 90 }), limit({ period: 'five_hours', remainingPercent: 0.3 })]),
+      read('antigravity', [
+        limit({ scope: 'Gemini Models', remainingPercent: 94 }),
+        limit({ scope: 'Claude and GPT models', period: 'five_hours', remainingPercent: 0 }),
+      ]),
+    ])
+    renderStats('/stats?tab=usage')
+
+    expect(await screen.findByText('5-hour limit low: 8%')).toBeInTheDocument()
+    expect(screen.getByText('Fable: none left')).toBeInTheDocument()
+    expect(screen.getByText('5-hour limit low: 1%')).toBeInTheDocument()
+    expect(screen.getByText('Claude and GPT models, 5-hour limit: none left')).toBeInTheDocument()
+
+    await userEvent.click(arrow('Claude Code'))
+    expect(screen.queryByText('5-hour limit low: 8%')).not.toBeInTheDocument()
+    expect(screen.queryByText('Fable: none left')).not.toBeInTheDocument()
+    expect(screen.getByText('8% left (5h)')).toBeInTheDocument()
+    expect(screen.getByText('0% left this week')).toBeInTheDocument()
+  })
+
+  it('keeps an opened CLI open in this browser, and the others folded', async () => {
+    setupStats([
+      read('claude-code', [limit({}), limit({ period: 'five_hours', remainingPercent: 82 })]),
+      read('codex', [limit({ remainingPercent: 90 }), limit({ period: 'five_hours', remainingPercent: 61 })]),
+    ])
+    const first = renderStats('/stats?tab=usage')
+    await screen.findByText('90% left this week')
+    await userEvent.click(arrow('Codex'))
+    const opened = document.getElementById(arrow('Codex').getAttribute('aria-controls') ?? '')
+    expect(within(opened!).getByText('61% left (5h)')).toBeInTheDocument()
+    first.unmount()
+
+    const second = renderStats('/stats?tab=usage')
+    expect(await screen.findByText('61% left (5h)')).toBeInTheDocument()
+    expect(arrow('Codex')).toHaveAttribute('aria-expanded', 'true')
+    expect(arrow('Claude Code')).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(arrow('Codex'))
+    second.unmount()
+
+    renderStats('/stats?tab=usage')
+    await screen.findByText('90% left this week')
+    expect(screen.queryByText('61% left (5h)')).not.toBeInTheDocument()
+  })
+
+  it('opens and folds when the browser keeps nothing', async () => {
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('denied')
+    })
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('denied')
+    })
+    try {
+      setupStats([read('claude-code', [limit({}), limit({ period: 'five_hours', remainingPercent: 82 })])])
+      renderStats('/stats?tab=usage')
+      await screen.findByText('77% left this week')
+      expect(screen.queryByText('82% left (5h)')).not.toBeInTheDocument()
+      await userEvent.click(arrow('Claude Code'))
+      expect(screen.getByText('82% left (5h)')).toBeInTheDocument()
+    } finally {
+      getItem.mockRestore()
+      setItem.mockRestore()
+    }
   })
 })
