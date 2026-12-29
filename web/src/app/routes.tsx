@@ -21,6 +21,7 @@ import {
   ScopeIndexRedirect,
 } from '@/features/projects/ScopeRoute'
 import { SettingsPage } from '@/features/settings/SettingsPage'
+import { DrawingPage } from '@/features/drawings/lazy'
 import { PairPage } from '@/features/devices/PairPage'
 import { ImportPage } from '@/features/importing/ImportPage'
 import { StartPage } from '@/features/onboarding/StartPage'
@@ -31,7 +32,7 @@ import { LazyTerminalPage } from '@/features/terminal/LazyTerminalPage'
 import { AppLayout } from './AppLayout'
 import { RouteErrorBoundary } from './RouteErrorBoundary'
 
-// The Agent page shared by projects and the platform: the selected Agent's conversation, config, folder and inbox (the Agent list is in
+// The Agent page shared by projects and the platform: the selected Agent's conversation, config, folder, inbox and terminal (the Agent list is in
 // the sidebar).
 const agentsRoute = (): RouteObject => ({
   path: 'agents',
@@ -47,6 +48,7 @@ const agentsRoute = (): RouteObject => ({
         { path: 'config', element: <AgentPage /> },
         { path: 'folder', element: <AgentPage /> },
         { path: 'inbox', element: <AgentPage /> },
+        { path: 'terminal', element: <AgentPage /> },
       ],
     },
   ],
@@ -55,6 +57,8 @@ const agentsRoute = (): RouteObject => ({
 export const routes: RouteObject[] = [
   // Device pairing runs outside AppLayout so opening /pair#<code> on the remote door never fires authenticated console requests first.
   { path: '/pair', element: <PairPage />, errorElement: <RouteErrorBoundary /> },
+  // One drawing in a browser tab of its own, without the console around it.
+  { path: '/drawings/:drawingId', element: <DrawingPage />, errorElement: <RouteErrorBoundary /> },
   {
     path: '/',
     element: <AppLayout />,

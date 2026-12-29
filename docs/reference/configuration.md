@@ -17,6 +17,7 @@ All server options and defaults are defined in [`internal/server/config/config.g
 | `LOOP_NOW_WORK_ROOT` | Persistent agent workspaces and runtime files; like the data directory, one server instance at a time (locked by `.loop-now-server.lock`) |
 | `LOOP_NOW_CONTEXT_DIR` | Shared project (`projects/<id>/`) and global (`global/`) context folders; `~/.loop_now` of the server user |
 | `LOOP_NOW_PLUGIN_HOST_ENTRY` | Absolute path of the plugin host entry run with Node; unset means plugins' platform sides do not run |
+| `LOOP_NOW_DRAWING_HELPER` | Absolute path of the entry file of the program that draws for Agents, run with Node while it is needed; unset means Agents cannot draw. It takes the editor's fonts from the console the server serves, or from a `fonts/` folder next to the entry file |
 | `LOOP_NOW_PLUGIN_OFFICIAL_DIR` | Absolute path of the official plugins shipped with the platform (one directory per plugin); unset means no `builtin` install source |
 | `LOOP_NOW_PLUGIN_MARKET_URL` | `https` address of the official plugin market's `loop-now-market.json`; defaults to the official market index and can point elsewhere |
 | `LOOP_NOW_PI_MAX_PROCESSES` | `0` means unlimited; a positive value caps the Agents' runtime processes (every CLI, the name is historical) |
@@ -57,11 +58,12 @@ A release bundle (`scripts/release/build.sh`, or the `release` workflow) unpacks
 | `loop-server` | The server, with the console built in and served on its port at `/` |
 | `loopctl-dist/` | `loopctl` for every platform |
 | `plugins/host/main.js`, `plugins/official/` | Plugin host and official plugins |
+| `drawing-helper/` | The program that draws for Agents and makes pictures of drawings, with the licenses of what is in it (`THIRD-PARTY-LICENSES.txt`) |
 | `loop-now-browser-host` | Chrome's native messaging helper, which tells Loop Now's extension where this server is; the server copies it to `<data directory>/browser-host` when it registers it ([Agents in your Chrome](../guide/browser.md)) |
 | `browser-extension/` | Loop Now's Chrome extension, for development: the server keeps a copy in `<data directory>/browser-extension` to load unpacked |
-| `runtime/node/` | Node 24.21.0 with npm, for the plugin host |
+| `runtime/node/` | Node 24.21.0 with npm, for the plugin host and the drawing program |
 
-When `LOOP_NOW_NODE_BIN`, `LOOP_NOW_LOOPCTL_DIST_DIR`, `LOOP_NOW_PLUGIN_HOST_ENTRY` or `LOOP_NOW_PLUGIN_OFFICIAL_DIR` is unset and the matching file sits next to `loop-server`, the server uses it, so the machine needs no Node of its own. No agent CLI is bundled: Claude Code, Codex, Pi, Antigravity and Grok are installed by the person and found on the login shell's `PATH`, and the agents run with that `PATH` like the person's terminal (the bundled Node is not put on it).
+When `LOOP_NOW_NODE_BIN`, `LOOP_NOW_LOOPCTL_DIST_DIR`, `LOOP_NOW_PLUGIN_HOST_ENTRY`, `LOOP_NOW_PLUGIN_OFFICIAL_DIR` or `LOOP_NOW_DRAWING_HELPER` is unset and the matching file sits next to `loop-server`, the server uses it, so the machine needs no Node of its own. No agent CLI is bundled: Claude Code, Codex, Pi, Antigravity and Grok are installed by the person and found on the login shell's `PATH`, and the agents run with that `PATH` like the person's terminal (the bundled Node is not put on it).
 
 | Variable | Purpose |
 | --- | --- |
@@ -92,7 +94,7 @@ Exit codes of `loop-server`: `0` normal shutdown, `1` other startup failure or a
 
 ## Terminal {#terminal}
 
-**Terminal** in the console runs a shell of this computer's user on a pseudo-terminal, like a terminal over SSH: full-screen programs, colours, resizing and Ctrl-C work. It is meant for remote use (a phone or another computer through Remote access) and works in the console on the computer too.
+**Terminal** in the console runs a shell of this computer's user on a pseudo-terminal, like a terminal over SSH: full-screen programs, colours, resizing and Ctrl-C work. It is meant for remote use (a phone or another computer through Remote access) and works in the console on the computer too. Opened from an Agent's three dots, it starts in that Agent's working folder.
 
 - **Off by default.** Turning it on in **Settings › Terminal** needs your confirmation on this computer: the desktop app (macOS) shows the system's own prompt, Touch ID or your login password, and only then gives the page a one-time confirmation for that change. A request to the local API without it, which an Agent's shell could send, is refused. A server the desktop app does not run takes no confirmation: there only `LOOP_NOW_TERMINAL=on` at start turns the terminal on. Turning it off needs nothing and ends every terminal.
 - **Who may use it.** The console on this computer; devices paired through the Loop Now account this computer is signed in to (opened from the phone app or `loop-now.app/computers`); and devices paired with a code once you allow each one in the device list, again with the confirmation. Signing out of the account, or into another one, takes it from the account's devices at once; removing a device or taking its permission back closes its terminal connections at once. External identities' tokens, plugins and Agents never get a terminal.

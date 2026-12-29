@@ -8,12 +8,11 @@ export const nodeCapabilityKey = (taskId: string, nodeRunId: string) => ['taskNo
 export function nodeMessagesUnsupported(error: unknown) {
   return isMissingEndpoint(error)
 }
+export const nodeCapabilityQuery = (taskId: string, nodeRunId: string) => ({
+  queryKey: nodeCapabilityKey(taskId, nodeRunId),
+  queryFn: ({ signal }: { signal: AbortSignal }) => call(api.GET('/tasks/{taskId}/nodes/{nodeRunId}/message-capability', { signal, params: { path: { taskId, nodeRunId } } })),
+  retry: false,
+})
 export function useNodeMessageCapability(taskId: string, nodeRunId: string, enabled: boolean) {
-  return useQuery({
-    queryKey: nodeCapabilityKey(taskId, nodeRunId),
-    queryFn: ({ signal }) => call(api.GET('/tasks/{taskId}/nodes/{nodeRunId}/message-capability', { signal, params: { path: { taskId, nodeRunId } } })),
-    enabled,
-    retry: false,
-    refetchOnWindowFocus: true,
-  })
+  return useQuery({ ...nodeCapabilityQuery(taskId, nodeRunId), enabled, refetchOnWindowFocus: true })
 }

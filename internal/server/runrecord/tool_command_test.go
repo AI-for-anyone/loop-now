@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/store"
 )
@@ -61,5 +63,27 @@ func TestToolTargetProjection(t *testing.T) {
 	got := withToolDetails(apitypes.TimelineToolEntry{ToolCallID: "long"}, details).(apitypes.TimelineToolEntry)
 	if got.Target == nil || len([]rune(*got.Target)) != 512 || !strings.HasSuffix(*got.Target, "/x.go") {
 		t.Fatal("long target not bounded")
+	}
+}
+
+// What a drawing tool did goes to the entry of its call; a record that names no drawing tool is left out.
+func TestToolDrawingProjection(t *testing.T) {
+	id := uuid.Must(uuid.NewV7())
+	details := toolDetailsOf([]store.LifecycleEvent{
+		{Type: "tool.drawing", Data: map[string]any{"toolCallId": "add", "tool": "add_elements", "drawingId": id.String(), "name": "Login", "count": float64(6)}},
+		{Type: "tool.drawing", Data: map[string]any{"toolCallId": "list", "tool": "list_drawings"}},
+		{Type: "tool.drawing", Data: map[string]any{"toolCallId": "odd", "tool": "erase_everything", "drawingId": "x"}},
+	})
+	entry := func(call string) *apitypes.ToolDrawing {
+		return withToolDetails(apitypes.TimelineToolEntry{ToolCallID: call}, details).(apitypes.TimelineToolEntry).Drawing
+	}
+	if d := entry("add"); d == nil || d.Tool != "add_elements" || d.DrawingID == nil || *d.DrawingID != id || d.Name == nil || *d.Name != "Login" || d.Count == nil || *d.Count != 6 {
+		t.Fatalf("add_elements: %+v", d)
+	}
+	if d := entry("list"); d == nil || d.Tool != "list_drawings" || d.DrawingID != nil || d.Name != nil || d.Count != nil {
+		t.Fatalf("list_drawings: %+v", d)
+	}
+	if entry("odd") != nil || entry("other") != nil {
+		t.Fatal("an entry that is no drawing tool's")
 	}
 }

@@ -412,3 +412,47 @@ func TestInterruptPubSub(t *testing.T) {
 		t.Fatal("the channel should close after ctx ends")
 	}
 }
+
+// A stream with large events is kept by their size too, and can be emptied without giving an ID a second time.
+func TestStreamBySize(t *testing.T) {
+	c, clk := newCoord(t, 4)
+	ctx := context.Background()
+	kept := func() string {
+		list, err := c.ReadEvents(ctx, "d", "0-0", 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := ""
+		for _, ev := range list {
+			out += ev.Type
+		}
+		return out
+	}
+	add := func(event string, size int) string {
+		id, err := c.AppendEventWithin(ctx, "d", event, make([]byte, size), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	for _, step := range []struct {
+		event string
+		size  int
+		want  string
+	}{{"a", 40, "a"}, {"b", 40, "ab"}, {"c", 20, "abc"}, {"d", 1, "bcd"}, {"e", 1, "bcde"}, {"f", 1, "cdef"}, {"g", 500, "g"}, {"h", 100, "h"}} {
+		add(step.event, step.size)
+		if got := kept(); got != step.want {
+			t.Errorf("after %s: %q, want %q", step.event, got, step.want)
+		}
+	}
+	last := add("i", 1)
+	c.ClearEvents(ctx, "d")
+	c.ClearEvents(ctx, "never used")
+	if first, _ := c.FirstEventID(ctx, "d"); kept() != "" || first != "" {
+		t.Errorf("emptied: %q", kept())
+	}
+	clk.t = clk.t.Add(-time.Hour)
+	if next := add("j", 1); coord.CompareIDs(next, last) <= 0 {
+		t.Errorf("the next ID %s is not above %s", next, last)
+	}
+}

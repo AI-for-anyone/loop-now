@@ -3,6 +3,7 @@
 // Any plugin error is only answered as {ok:false}; it never makes the host exit.
 
 import path from 'node:path'
+import { Worker } from 'node:worker_threads'
 
 import { importEntry, pickRegister } from './loader.ts'
 import { installOutput, type Level, type Output, runAs } from './output.ts'
@@ -23,6 +24,7 @@ function envMs(name: string, fallback: number): number {
 const LOAD_TIMEOUT = envMs('LOOP_NOW_PLUGIN_HOST_LOAD_TIMEOUT_MS', 25_000)
 const STOP_TIMEOUT = envMs('LOOP_NOW_PLUGIN_HOST_STOP_TIMEOUT_MS', 10_000)
 const SHUTDOWN_TIMEOUT = 4_000
+const EXIT_LIMIT = 4_500
 const EVENT_TIMEOUT = 60_000
 const CALL_TIMEOUT = 15_000
 const CONFIG_TIMEOUT = 10_000
@@ -49,6 +51,18 @@ async function within<T>(ms: number, what: string, work: Promise<T>): Promise<T>
     return await Promise.race([work, timeout])
   } finally {
     clearTimeout(timer)
+  }
+}
+
+// Ends the process after ms, whatever a write, a promise or a plugin is still busy with. The timer lets exit handlers
+// run, where a plugin may end its child processes. A plugin that blocks this thread blocks the timer as well, so another
+// thread kills the process a little later.
+function endWithin(ms: number): void {
+  setTimeout(() => process.exit(1), ms)
+  try {
+    new Worker(`setTimeout(() => process.kill(process.pid, 'SIGKILL'), ${ms + 250})`, { eval: true })
+  } catch {
+    // No other thread to be had; the timer is still there.
   }
 }
 
@@ -274,10 +288,14 @@ export class Host {
     this.channel.reply(m, 'result', reply)
   }
 
-  /** Unloads all plugins in parallel (waiting at most 4 seconds), then exits; Go kills the process group 5 seconds after shutdown. */
+  /**
+   * Unloads all plugins in parallel (waiting at most 4 seconds), then exits. Go kills the process group 5 seconds after
+   * shutdown, but standard input also ends when the server is gone, and then nobody does: the host sees to its own end.
+   */
   async shutdown(): Promise<void> {
     if (this.shuttingDown) return
     this.shuttingDown = true
+    endWithin(EXIT_LIMIT)
     const all = [...this.runtimes.values()]
     await within(SHUTDOWN_TIMEOUT, 'Unloading all plugins', Promise.all(all.map((rt) => this.stopRuntime(rt)))).catch((err) =>
       this.output.hostError(describeError(err)),

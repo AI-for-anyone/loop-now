@@ -2,7 +2,7 @@ import { enUS } from './en-US'
 import { locale } from './locale'
 import { zhCN } from './zh-CN'
 
-type Widen<T> = T extends string
+export type Widen<T> = T extends string
   ? string
   : T extends (...args: infer A) => infer R
     ? (...args: A) => Widen<R>

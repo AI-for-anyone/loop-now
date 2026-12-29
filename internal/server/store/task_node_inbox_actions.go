@@ -22,7 +22,7 @@ func (s *Store) ReplyTaskNodeInbox(ctx context.Context, p Party, id, run uuid.UU
 			if b.Inactive {
 				return TaskConsoleConflict(m, b.Target, "chat_unavailable")
 			}
-			rec, _, e := s.enqueueTaskNodeInboxTx(ctx, m, b.Target, text, whenBusy, &orig)
+			rec, _, e := s.enqueueTaskNodeInboxTx(ctx, m, b.Target, text, whenBusy, &orig, nil)
 			if e != nil {
 				return e
 			}

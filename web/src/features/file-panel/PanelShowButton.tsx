@@ -3,10 +3,11 @@ import { mac } from '@/features/chat/composer-style'
 import { t } from '@/i18n'
 import { useFilePanel } from './panel-context'
 
-// Brings the panel back, from the far right of the page's bar: the same place its own button hides it from.
+// Brings the panel back, from the far right of the page's bar: the same place its own button hides it from. With
+// nothing open in it there is no button.
 export function PanelShowButton() {
   const panel = useFilePanel()
-  if (!panel || panel.open || !panel.offersPages) return null
+  if (!panel || panel.open || panel.tabs.length === 0 || !panel.offersPages) return null
   return (
     <button
       type="button"

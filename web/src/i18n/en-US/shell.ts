@@ -37,6 +37,7 @@ export const shell = {
     agentActions: (name: string) => `Actions for ${name}`,
     moveUp: 'Move up',
     moveDown: 'Move down',
+    moved: (name: string, place: number, count: number) => `${name} is now ${place} of ${count}`,
     reorderFailed: 'The new order was not saved. Try again.',
     reorderStale: 'The list changed elsewhere, so the new order was not saved. It now shows the current order.',
   },

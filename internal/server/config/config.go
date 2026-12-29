@@ -72,6 +72,7 @@ const (
 	EnvPluginHostEntry     = "LOOP_NOW_PLUGIN_HOST_ENTRY"
 	EnvPluginOfficialDir   = "LOOP_NOW_PLUGIN_OFFICIAL_DIR"
 	EnvPluginMarketURL     = "LOOP_NOW_PLUGIN_MARKET_URL"
+	EnvDrawingHelper       = "LOOP_NOW_DRAWING_HELPER"
 	// EnvRelayURL is the Loop Now relay this server signs in to for its tunnel (https; http only on a loopback host,
 	// for a relay in local development).
 	EnvRelayURL = "LOOP_NOW_RELAY_URL"
@@ -208,6 +209,8 @@ type Config struct {
 	// PluginHostEntry is the plugin host's entry file (run by node); when empty, the platform side of plugins does not
 	// run.
 	PluginHostEntry string
+	// DrawingHelper is the entry file of the program that draws for Agents (run by node); when empty, Agents cannot draw.
+	DrawingHelper string
 	// PluginOfficialDir is the directory of official plugins shipped with the platform; when empty there is no builtin
 	// install source.
 	PluginOfficialDir string
@@ -289,13 +292,14 @@ func DefaultWorkRoot() string { return defaultWorkRoot() }
 // scripts/release/build.sh). When the matching setting is unset and the file exists, it is used by default, so an
 // unpacked release bundle needs no extra configuration; environment variables still take precedence.
 // The Windows bundle has loop-server.exe, loopctl.exe and runtime/node/node.exe, with the other relative paths the
-// same. The bundled node is for Loop Now's own work (the plugin host, plugin npm, CLI verification); Agent runtimes,
+// same. The bundled node is for Loop Now's own work (the plugin host, plugin npm, the drawing program, CLI verification); Agent runtimes,
 // Pi among them, are CLIs the person installs.
 const (
 	BundledNode           = bundledNode
 	BundledLoopctlDist    = "loopctl-dist"
 	BundledPluginHost     = "plugins/host/main.js"
 	BundledPluginOfficial = "plugins/official"
+	BundledDrawingHelper  = "drawing-helper/main.js"
 	BundledBrowserExt     = "browser-extension"
 	BundledBrowserHost    = bundledBrowserHost
 )
@@ -457,7 +461,8 @@ func Load(getenv func(string) string) (*Config, error) {
 	}
 	c.PluginHostEntry = p.str(EnvPluginHostEntry, bundled(BundledPluginHost, ""))
 	c.PluginOfficialDir = p.str(EnvPluginOfficialDir, bundled(BundledPluginOfficial, ""))
-	for env, v := range map[string]string{EnvPluginHostEntry: c.PluginHostEntry, EnvPluginOfficialDir: c.PluginOfficialDir} {
+	c.DrawingHelper = p.str(EnvDrawingHelper, bundled(BundledDrawingHelper, ""))
+	for env, v := range map[string]string{EnvPluginHostEntry: c.PluginHostEntry, EnvPluginOfficialDir: c.PluginOfficialDir, EnvDrawingHelper: c.DrawingHelper} {
 		if v != "" && (!filepath.IsAbs(v) || filepath.Clean(v) != v) {
 			p.fail(env, "Must be a clean absolute path (got %q).", v)
 		}
@@ -536,6 +541,7 @@ func (c *Config) LogValue() slog.Value {
 		slog.String("pluginHostEntry", c.PluginHostEntry),
 		slog.String("pluginOfficialDir", c.PluginOfficialDir),
 		slog.String("pluginMarketURL", c.PluginMarketURL),
+		slog.String("drawingHelper", c.DrawingHelper),
 		slog.String("relayURL", c.RelayURL),
 		slog.String("cloudflaredPath", c.CloudflaredPath),
 		slog.Int("piMaxProcesses", c.PiMaxProcesses),

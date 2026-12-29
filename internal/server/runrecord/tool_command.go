@@ -2,23 +2,26 @@ package runrecord
 
 import (
 	"loop-now/internal/server/apitypes"
+	"loop-now/internal/server/drawingactions"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/toolcommand"
 )
 
-// toolDetails are the commands and targets recorded for tool calls, by toolCallId.
+// toolDetails are the commands and targets recorded for tool calls, and what drawing tools did, by toolCallId.
 type toolDetails struct {
 	commands, targets map[string]string
+	drawings          map[string]apitypes.ToolDrawing
 }
 
-// Commands and targets are persisted in the existing scoped lifecycle JSON
-// records (tool.command, tool.target). No session scan/backfill and no new
+// Commands, targets and what drawing tools did are persisted in the existing
+// scoped lifecycle JSON records (tool.command, tool.target, tool.drawing). No session scan/backfill and no new
 // table/column is needed for old tool summaries. A tool.command event is
 // written only for a shell tool, whatever that runtime names it, and a
-// tool.target event only for a file or search tool, so each goes to the entry
-// with the same toolCallId. Both are projected again on read.
+// tool.target event only for a file or search tool, a tool.drawing event only
+// for one of Loop Now's drawing tools, so each goes to the entry with the same
+// toolCallId. All are projected again on read.
 func toolDetailsOf(events []store.LifecycleEvent) toolDetails {
-	out := toolDetails{commands: map[string]string{}, targets: map[string]string{}}
+	out := toolDetails{commands: map[string]string{}, targets: map[string]string{}, drawings: map[string]apitypes.ToolDrawing{}}
 	for _, ev := range events {
 		id := str(ev.Data, "toolCallId")
 		if id == "" {
@@ -39,6 +42,10 @@ func toolDetailsOf(events []store.LifecycleEvent) toolDetails {
 			if target != "" {
 				out.targets[id] = target
 			}
+		case drawingactions.EventTool:
+			if d, ok := drawingactions.ToolDrawingOf(ev.Data); ok {
+				out.drawings[id] = d
+			}
 		}
 	}
 	return out
@@ -51,6 +58,9 @@ func withToolDetails(value any, d toolDetails) any {
 		}
 		if target := d.targets[tool.ToolCallID]; target != "" {
 			tool.Target = &target
+		}
+		if drawing, ok := d.drawings[tool.ToolCallID]; ok {
+			tool.Drawing = &drawing
 		}
 		return tool
 	}

@@ -28,6 +28,9 @@
     "check:dist": "node scripts/check-dist.mjs"
   },
   "dependencies": {
+    "@excalidraw/common": "0.18.0-6917251",
+    "@excalidraw/element": "0.18.0-6917251",
+    "@excalidraw/excalidraw": "0.18.0-6917251",
     "@tanstack/react-query": "5.102.8",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-web-links": "0.12.0",

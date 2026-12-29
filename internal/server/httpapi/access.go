@@ -155,8 +155,12 @@ func unauthenticatedIfNotFound(err error) error {
 	return err
 }
 
+// notAudited are the state-changing requests without an audit entry: while someone draws the console sends them several
+// times a second. The drawing itself keeps who changed what.
+var notAudited = map[string]bool{"changeDrawing": true, "putDrawingFile": true}
+
 // guard wraps a route: external identities may only call routes declared as externally open; state-changing requests
-// are audited after they are handled.
+// are audited after they are handled, except those of notAudited.
 func (s *Server) guard(rt Route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, _ := auth.From(r.Context())
@@ -174,7 +178,7 @@ func (s *Server) guard(rt Route) http.HandlerFunc {
 				return
 			}
 		}
-		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || notAudited[rt.Op] {
 			rt.handler(w, r)
 			return
 		}

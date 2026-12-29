@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type PointerE
 // pixels, so a click still opens the row; the click that ends a drag is swallowed. While dragging, `drag` says which list, which row and
 // the gap it would land in (0 = before the first row), with where to draw the drop line; the row only lands in its own list, whatever the
 // pointer is over. Near the top or bottom edge of the scrolling tree the tree scrolls. Escape cancels. Mouse and pen only: on a touch
-// screen a press scrolls (the phone drawer reorders from the row's ⋯ menu).
+// screen a press scrolls (there the row's ⋯ menu reorders).
 
 export type SidebarDrag = {
   list: string

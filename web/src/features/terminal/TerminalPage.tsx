@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type TouchEvent } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type TouchEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { MinusIcon, PencilIcon, PlusIcon, XIcon } from 'lucide-react'
-import { api, call, type Schemas } from '@/api/client'
+import { api, ApiError, call, type Schemas } from '@/api/client'
 import { useContextInfo } from '@/api/queries'
-import { terminalKeys, useCloseTerminal, useCreateTerminal, useRenameTerminal, useTerminalAccess, useTerminals } from '@/api/terminal'
+import { terminalKeys, useAgentTerminal, useCloseTerminal, useCreateTerminal, useRenameTerminal, useTerminalAccess, useTerminals } from '@/api/terminal'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { PageFrame, PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
+import { useAgentContext } from '@/features/agents/agent-context'
 import { usePageAddress } from '@/features/file-panel/page-address'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
@@ -66,22 +67,28 @@ export function TerminalPage() {
   return (
     <PageFrame>
       <PageHeader crumbs={[{ label: t.shell.global }]} title={t.terminal.title} />
-      <TerminalBody terminalId={terminalId ?? null} onTerminal={go} takesFocus={() => true} />
+      <TerminalBody agentId={null} asked={false} terminalId={terminalId ?? null} onTerminal={go} takesFocus={() => true} />
     </PageFrame>
   )
 }
 
 const CHOSEN = 'terminal'
+const ANSWERED = 'opened'
 
-// The same terminals in the panel beside a conversation. Its tab keeps which one is chosen, also while the person is at another Agent, and
-// a screen that comes up takes the cursor only from the panel: someone who comes back to the Agent may be writing to it already.
+// The terminals of an Agent, beside its conversation or as a page of its own on a phone: those opened for it, which start in its working
+// folder. Its address keeps which one is chosen, also while the person is at another Agent, and which opening of the page was answered with
+// a terminal, so that coming back to the Agent starts none. A screen that comes up takes the cursor only from the panel: someone who comes
+// back to the Agent may be writing to it already.
 export function TerminalPanel() {
-  const { search, replaceSearch } = usePageAddress()
+  const { agent } = useAgentContext()
+  const { search, replaceSearch, opened } = usePageAddress()
   return (
     <div className="flex h-full min-h-0 flex-col">
       <TerminalBody
+        agentId={agent.id}
+        asked={search.get(ANSWERED) !== String(opened)}
         terminalId={search.get(CHOSEN)}
-        onTerminal={(id) => replaceSearch(new URLSearchParams(id ? { [CHOSEN]: id } : {}))}
+        onTerminal={(id) => replaceSearch(new URLSearchParams({ ...(id && { [CHOSEN]: id }), [ANSWERED]: String(opened) }))}
         takesFocus={() => document.activeElement?.closest('[data-file-panel]') != null}
       />
     </div>
@@ -89,6 +96,10 @@ export function TerminalPanel() {
 }
 
 interface Chosen {
+  // Whose terminals; null for all of them.
+  agentId: string | null
+  // The person has just opened the page of this Agent's terminals: one that runs comes up, else a new one starts.
+  asked: boolean
   terminalId: string | null
   // replace: the terminal that was shown is gone, or none was chosen yet.
   onTerminal: (id: string | null, replace?: boolean) => void
@@ -158,9 +169,11 @@ function PromptMark({ muted }: { muted?: boolean }) {
   )
 }
 
-function Terminals({ terminals, max, terminalId, onTerminal, takesFocus }: { terminals: Terminal[]; max: number } & Chosen) {
+function Terminals({ terminals, max, agentId, asked: wanted, terminalId, onTerminal, takesFocus }: { terminals: Terminal[]; max: number } & Chosen) {
   const queryClient = useQueryClient()
   const create = useCreateTerminal()
+  const agentTerminal = useAgentTerminal()
+  const [failed, setFailed] = useState<unknown>(null)
   const close = useCloseTerminal()
   const touch = useTouchScreen()
   const screen = terminalTheme(useSkin()).background ?? '#0B0B0B'
@@ -175,16 +188,17 @@ function Terminals({ terminals, max, terminalId, onTerminal, takesFocus }: { ter
   const screenRef = useRef<HTMLDivElement>(null)
   const visibleHeight = useVisibleHeight(screenRef, touch)
 
-  const shown = useMemo(() => terminals.filter((item) => !dropped.includes(item.id)), [terminals, dropped])
-  const running = shown.filter((item) => item.state === 'running').length
+  const shown = useMemo(() => terminals.filter((item) => !dropped.includes(item.id) && (agentId === null || item.agentId === agentId)), [terminals, dropped, agentId])
+  // Of the whole computer: the limit is for all of them.
+  const running = terminals.filter((item) => item.state === 'running' && !dropped.includes(item.id)).length
   const active = shown.find((item) => item.id === terminalId) ?? null
 
   // Without a chosen terminal, open the first running one (else the first one).
   useEffect(() => {
-    if (active || shown.length === 0) return
+    if (wanted || active || shown.length === 0) return
     const first = shown.find((item) => item.state === 'running') ?? shown[0]
     onTerminal(first.id, true)
-  }, [active, shown, onTerminal])
+  }, [wanted, active, shown, onTerminal])
 
   // The person chose this one: it gets the cursor, also when the button they pressed is gone by then.
   const asked = useRef(false)
@@ -198,6 +212,32 @@ function Terminals({ terminals, max, terminalId, onTerminal, takesFocus }: { ter
     return own || takesFocus()
   }
 
+  const bring = useEffectEvent((isCurrent: () => boolean) => {
+    if (agentId === null) return
+    agentTerminal(agentId, terminalId).then(
+      ({ id }) => {
+        if (!isCurrent()) return
+        setFailed(null)
+        const there = id === active?.id
+        choose(id)
+        if (there && takesFocus()) handles.current.get(id)?.focus()
+      },
+      (error: unknown) => {
+        if (!isCurrent()) return
+        setFailed(error)
+        onTerminal(active?.id ?? null, true)
+      },
+    )
+  })
+  useEffect(() => {
+    if (!wanted) return
+    let current = true
+    bring(() => current)
+    return () => {
+      current = false
+    }
+  }, [wanted])
+
   // A tab's screen stays once opened, so going back to it needs no new replay.
   if (active && !visited.includes(active.id)) setVisited([...visited, active.id])
 
@@ -209,13 +249,10 @@ function Terminals({ terminals, max, terminalId, onTerminal, takesFocus }: { ter
     }
   }, [fontSize])
 
-  const openNew = () =>
-    create.mutate(
-      {},
-      {
-        onSuccess: (terminal) => choose(terminal.id),
-      },
-    )
+  const openNew = () => {
+    setFailed(null)
+    create.mutate(agentId === null ? {} : { agentId }, { onSuccess: (terminal) => choose(terminal.id) })
+  }
 
   const dropTab = (id: string) => {
     setDropped((ids) => [...ids, id])
@@ -266,7 +303,8 @@ function Terminals({ terminals, max, terminalId, onTerminal, takesFocus }: { ter
   const connection = status?.connection
   const ended = active && (connection?.kind === 'ended' ? connection : active.state === 'ended' ? { kind: 'ended' as const, reason: active.endReason ?? 'closed', exitCode: active.exitCode } : null)
 
-  if (shown.length === 0) return <Empty onOpen={openNew} pending={create.isPending} error={create.error} />
+  if (shown.length === 0 && wanted) return <Starting screen={screen} />
+  if (shown.length === 0) return <Empty agent={agentId !== null} onOpen={openNew} pending={create.isPending} error={create.error ?? failed} />
 
   return (
     <div ref={screenRef} className="flex min-h-0 flex-1 flex-col" style={visibleHeight !== null ? { height: visibleHeight, flex: 'none' } : undefined}>
@@ -306,9 +344,9 @@ function Terminals({ terminals, max, terminalId, onTerminal, takesFocus }: { ter
           </Button>
         </div>
       </div>
-      {(create.error || close.error) && (
+      {Boolean(create.error || close.error || failed) && (
         <div className="shrink-0 px-3 pt-2 sm:px-4">
-          <ErrorAlert error={create.error ?? close.error} />
+          <ErrorAlert error={create.error ?? close.error ?? failed} />
         </div>
       )}
 
@@ -535,7 +573,16 @@ function Tab({
   )
 }
 
-function Empty({ onOpen, pending, error }: { onOpen: () => void; pending: boolean; error: unknown }) {
+// The screen of an Agent's terminal that is about to come up.
+function Starting({ screen }: { screen: string }) {
+  return (
+    <div className="relative min-h-0 flex-1" style={{ background: screen }}>
+      <ScreenStatus status={undefined} />
+    </div>
+  )
+}
+
+function Empty({ agent, onOpen, pending, error }: { agent: boolean; onOpen: () => void; pending: boolean; error: unknown }) {
   const copy = t.terminal.empty
   return (
     <div className="flex flex-1 items-start justify-center overflow-auto p-4 sm:items-center sm:p-10">
@@ -544,12 +591,17 @@ function Empty({ onOpen, pending, error }: { onOpen: () => void; pending: boolea
         <h2 id="terminal-empty-title" className="riso-misreg-sm mt-5 font-heading text-[22px] font-semibold text-ink">
           {copy.title}
         </h2>
-        <p className="mt-2.5 max-w-[46ch] text-[14.5px] leading-[1.7] text-ink-700">{copy.body}</p>
+        <p className="mt-2.5 max-w-[46ch] text-[14.5px] leading-[1.7] text-ink-700">{agent ? copy.bodyAgent : copy.body}</p>
         <Button type="button" className="mt-5" disabled={pending} onClick={onOpen}>
           <PlusIcon aria-hidden="true" />
           {copy.open}
         </Button>
         <ErrorAlert error={error} className="mt-4" />
+        {agent && error instanceof ApiError && error.code === 'terminal_limit' && (
+          <Link to="/terminal" className="mt-3 inline-block text-[13.5px] font-medium text-ink underline underline-offset-4 outline-none focus-visible:shadow-focus">
+            {copy.all}
+          </Link>
+        )}
       </section>
     </div>
   )

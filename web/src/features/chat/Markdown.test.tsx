@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DrawingLinksContext } from '@/features/drawings/links'
 import { apiUrl } from '@/test/api'
 import { server } from '@/test/server'
 import { resetThemeForTest, setSkin } from '@/theme/store'
@@ -70,13 +72,13 @@ describe('Markdown rendering and safety', () => {
   })
 
   it('only absolute http(s) and mailto links open in a new tab', () => {
-    render(<Markdown text={'[External](https://example.com) [Email](mailto:a@example.com) [Anchor](#part) [Relative](docs/a.md)'} />)
+    render(<Markdown text={'[External](https://example.com) [Email](mailto:a@example.com) [Anchor](#part) [Console](/settings)'} />)
     for (const name of ['External', 'Email']) {
       const link = screen.getByRole('link', { name })
       expect(link).toHaveAttribute('target', '_blank')
       expect(link).toHaveAttribute('rel', 'noopener noreferrer')
     }
-    for (const name of ['Anchor', 'Relative']) {
+    for (const name of ['Anchor', 'Console']) {
       const link = screen.getByRole('link', { name })
       expect(link).not.toHaveAttribute('target')
       expect(link).not.toHaveAttribute('rel')
@@ -1145,5 +1147,68 @@ describe('Local folder images in a reply', () => {
     const link = await screen.findByRole('link', { name: 'Open' })
     expect(link).toHaveAttribute('href', folder.rawURL!('pelican.html'))
     expect(link).toHaveAttribute('target', '_blank')
+  })
+})
+
+describe('Links in a message without a folder', () => {
+  const inConsole = (text: string) => {
+    const router = createMemoryRouter([{ path: '*', element: <Markdown text={text} /> }], { initialEntries: ['/identities'] })
+    render(<RouterProvider router={router} />)
+    return router
+  }
+
+  it.each([
+    ['report.html', 'report.html'],
+    ['./out/report.html#top', './out/report.html#top'],
+    ['../notes.md', '../notes.md'],
+    ['/Users/me/notes.md', '/Users/me/notes.md'],
+    ['/Users/me/my%20notes.md', '/Users/me/my notes.md'],
+    ['//example.com/x', '//example.com/x'],
+    ['100%.md', '100%.md'],
+  ])('%s would lead out of the console: text, with the path as its tooltip', (address, tooltip) => {
+    inConsole(`See the [report](${address}).`)
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByText('report')).toHaveAttribute('title', tooltip)
+  })
+
+  it('keeps a title that was written for the link', () => {
+    inConsole('[report](report.html "Last week")')
+    expect(screen.getByText('report')).toHaveAttribute('title', 'Last week')
+  })
+
+  it('a page of the console opens without loading the console again', async () => {
+    const router = inConsole('[The task](/p/loop-now/tasks/1?x=1#run-2)')
+    const link = screen.getByRole('link', { name: 'The task' })
+    expect(link).toHaveAttribute('href', '/p/loop-now/tasks/1?x=1#run-2')
+    expect(link).not.toHaveAttribute('target')
+    // Taken over by the router: the browser itself does not follow it.
+    expect(fireEvent.click(link)).toBe(false)
+    await waitFor(() => expect(router.state.location).toMatchObject({ pathname: '/p/loop-now/tasks/1', search: '?x=1', hash: '#run-2' }))
+  })
+
+  it('a drawing opens beside the page; one that is gone leads to its own page, which says so', async () => {
+    const open = vi.fn()
+    const router = createMemoryRouter([{ path: '*', element: <Markdown text="[Plan](/drawings/d1) and [Old](/drawings/d2)" /> }], { initialEntries: ['/identities'] })
+    render(
+      <DrawingLinksContext value={{ idAt: (address) => (address === '/drawings/d1' ? 'd1' : null), open }}>
+        <RouterProvider router={router} />
+      </DrawingLinksContext>,
+    )
+    const link = screen.getByRole('link', { name: 'Plan' })
+    expect(link).toHaveAttribute('href', '/drawings/d1')
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true)
+    expect(open).not.toHaveBeenCalled()
+    expect(fireEvent.click(link)).toBe(false)
+    expect(open).toHaveBeenCalledExactlyOnceWith('d1')
+    expect(router.state.location.pathname).toBe('/identities')
+    fireEvent.click(screen.getByRole('link', { name: 'Old' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/drawings/d2'))
+  })
+
+  it('addresses on the web, mail and places in the message stay links', () => {
+    inConsole('[web](https://example.com/a) [mail](mailto:a@example.com) [place](#here)')
+    expect(screen.getByRole('link', { name: 'web' })).toHaveAttribute('target', '_blank')
+    expect(screen.getByRole('link', { name: 'mail' })).toHaveAttribute('href', 'mailto:a@example.com')
+    expect(screen.getByRole('link', { name: 'place' })).toHaveAttribute('href', '#here')
   })
 })

@@ -1,30 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { t } from '@/i18n'
-import { makeActivity, makeAgent, toListItem } from '@/test/api'
+import { makeActivity, makeAgent, makeTaskStep, toListItem } from '@/test/api'
 import { agentParty, consoleParty, externalParty, makeInboxMessage, summaryOf } from '@/test/inbox'
 import { makeTaskDetail } from '@/test/tasks'
-import { agentRowState, taskRowState, unreadNotes } from './row-state'
+import { agentRowState, taskLines, taskRowState, unreadNotes } from './row-state'
 
 const at = '2026-10-12T08:00:00Z'
-const inTask = { id: 'task-7', number: 7, title: 'Pin notes', stepTitle: 'Review' }
 const agent = (overrides: Partial<Schemas['AgentListItem']> = {}) => ({ ...toListItem(makeAgent()), ...overrides })
 
 describe('agentRowState', () => {
-  it('waiting comes before everything, and says for what and where', () => {
-    const waiting = (kind: 'approval' | 'question', task: typeof inTask | null) => agentRowState(agent({ busy: true, activity: makeActivity({ state: 'waiting', kind, at, task }) }))
-    expect(waiting('approval', null)).toEqual({ tone: 'wait', at, line: 'Stopped for your approval' })
-    expect(waiting('approval', inTask).line).toBe('#7 needs your approval')
-    expect(waiting('question', null).line).toBe('Waits for your answer')
-    expect(waiting('question', inTask).line).toBe('#7 waits for your answer')
+  it('waiting comes before everything, and says for what', () => {
+    const waiting = (kind: 'approval' | 'question') => agentRowState(agent({ busy: true, activity: makeActivity({ state: 'waiting', kind, at }) }))
+    expect(waiting('approval')).toEqual({ tone: 'wait', at, line: 'Stopped for your approval' })
+    expect(waiting('question').line).toBe('Waits for your answer')
   })
 
-  it('working says the command, the tool, the task step, or that it thinks', () => {
+  it('working says the command, the tool, or that it thinks', () => {
     const busy = (overrides: Partial<Schemas['AgentActivity']>) => agentRowState(agent({ activity: makeActivity({ state: 'busy', at, ...overrides }) }))
     expect(busy({ kind: 'command', text: 'npm test' })).toEqual({ tone: 'busy', at: null, line: 'Running npm test' })
     expect(busy({ kind: 'tool', text: 'notes.ts' }).line).toBe('Using notes.ts')
     expect(busy({}).line).toBe('Thinking')
-    expect(busy({ kind: 'command', text: 'npm test', task: inTask }).line).toBe('#7: Review')
     // A server that does not say what it does yet: the old flag still counts.
     expect(agentRowState(agent({ busy: true })).line).toBe('Thinking')
     // The Agent just started again and its activity still tells of the last reply: that reply is not what it does now.
@@ -55,6 +51,26 @@ describe('agentRowState', () => {
   it('an Agent that never replied says so', () => {
     expect(agentRowState(agent())).toEqual({ tone: 'rest', at: null, line: 'No messages yet' })
   })
+
+  it('is the same whether or not the Agent works or waits in a task', () => {
+    const conversations: Partial<Schemas['AgentListItem']>[] = [
+      {},
+      { activity: makeActivity({ state: 'done', at, text: 'All tests pass', unseen: true }) },
+      { busy: true, activity: makeActivity({ state: 'busy', at }) },
+      { backgroundTaskCount: 1 },
+    ]
+    for (const conversation of conversations) {
+      for (const waiting of [false, true]) expect(agentRowState(agent({ ...conversation, taskSteps: [makeTaskStep({ waiting })] }))).toEqual(agentRowState(agent(conversation)))
+    }
+  })
+})
+
+describe('taskLines', () => {
+  it('names each task the Agent has a step in, and says which one waits', () => {
+    const steps = [makeTaskStep(), makeTaskStep({ taskId: 'task-9', number: 9, stepTitle: 'Merge', waiting: true }), makeTaskStep({ taskId: 'task-12', number: 12, stepTitle: '' })]
+    expect(taskLines(agent({ taskSteps: steps }))).toEqual(['Working on #7: Review', 'Waits for you in #9: Merge', 'Working on #12'])
+    expect(taskLines(agent())).toEqual([])
+  })
 })
 
 describe('taskRowState', () => {
@@ -79,7 +95,7 @@ describe('taskRowState', () => {
 })
 
 describe('unreadNotes', () => {
-  it('keeps the newest of each Agent and task, and counts what came from outside', () => {
+  it('keeps the newest of each Agent and task; what came from outside has no row there', () => {
     const writer = agentParty({ id: 'a1', name: 'writer', address: null })
     const item = (message: ReturnType<typeof makeInboxMessage>) => ({ message: summaryOf(message), projectId: null })
     const old = makeInboxMessage({ from: writer, to: consoleParty, text: 'Old' })
@@ -89,7 +105,7 @@ describe('unreadNotes', () => {
     const notes = unreadNotes([item(old), item(fresh), item(step), item(outsider)])
     expect(notes.agents.get('a1')?.preview).toBe('New')
     expect(notes.tasks.get('t1')?.preview).toBe('From a step')
-    expect(notes.outside).toBe(1)
+    expect([notes.agents.size, notes.tasks.size]).toEqual([1, 1])
   })
 })
 

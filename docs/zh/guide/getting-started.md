@@ -171,6 +171,13 @@ export LOOP_NOW_PLUGIN_HOST_ENTRY="$PWD/plugins/host/dist/main.js"
 export LOOP_NOW_PLUGIN_OFFICIAL_DIR="$PWD/plugins/official"
 ```
 
+Agent 画图用一个小的 Node 程序（在 `drawing-helper/` 下构建）。设置了 `LOOP_NOW_DRAWING_HELPER` 服务端才会运行它：
+
+```sh
+(cd drawing-helper && npm ci --ignore-scripts && npm run build -- --with-fonts)
+export LOOP_NOW_DRAWING_HELPER="$PWD/drawing-helper/dist/main.js"
+```
+
 请在启动 `bin/loop-server` 之前设置好这些变量。`dist/main.js` 是自包含的单文件，可以复制到其他位置。可选的工具集成可能需要各自的依赖与凭证。
 
 #### 从基于 PostgreSQL 的版本迁移 {#moving-from-a-postgresql-based-release}

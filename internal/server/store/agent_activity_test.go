@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,11 +17,23 @@ import (
 
 func (e *recEnv) activityOf(agent uuid.UUID) agentactivity.Activity {
 	e.t.Helper()
-	all, err := e.s.AgentActivities(e.ctx, []uuid.UUID{agent})
+	all, _, err := e.s.AgentActivities(e.ctx, []uuid.UUID{agent})
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	return all[agent]
+}
+
+// wantTaskSteps checks which steps the Agent has in tasks.
+func (e *recEnv) wantTaskSteps(when string, want ...agentactivity.TaskStep) {
+	e.t.Helper()
+	_, all, err := e.s.AgentActivities(e.ctx, []uuid.UUID{e.agent})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if !slices.Equal(all[e.agent], want) {
+		e.t.Fatalf("%s: steps %+v, want %+v", when, all[e.agent], want)
+	}
 }
 
 // wantActivity checks the Agent's activity without its time, which it returns.
@@ -37,9 +50,8 @@ func (e *recEnv) wantActivityOf(agent uuid.UUID, when string, want agentactivity
 		e.t.Fatalf("%s: at = %v in state %s", when, at, got.State)
 	}
 	same := func(a, b *uuid.UUID) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
-	sameTask := got.Task == nil && want.Task == nil || got.Task != nil && want.Task != nil && *got.Task == *want.Task
-	if got.State != want.State || got.Kind != want.Kind || got.Text != want.Text || got.Unseen != want.Unseen || !same(got.RunID, want.RunID) || !sameTask {
-		e.t.Fatalf("%s: %+v (run %v, task %+v), want %+v (run %v, task %+v)", when, got, got.RunID, got.Task, want, want.RunID, want.Task)
+	if got.State != want.State || got.Kind != want.Kind || got.Text != want.Text || got.Unseen != want.Unseen || !same(got.RunID, want.RunID) {
+		e.t.Fatalf("%s: %+v (run %v), want %+v (run %v)", when, got, got.RunID, want, want.RunID)
 	}
 	return at
 }
@@ -348,74 +360,173 @@ func TestActivityApprovalWords(t *testing.T) {
 	}
 }
 
-// A step of a task at work or waiting is the Agent's activity too, after its own conversation; how the step ended is not.
-func TestActivityOfATasksStep(t *testing.T) {
-	e := newRecEnv(t)
-	taskID, node, agent, turn := taskConsoleRecord(t, e.s)
-	number := int64(1)
-	task := &agentactivity.Task{ID: taskID, Number: number, Title: "fixture", StepTitle: "work"}
-	e.wantActivityOf(agent, "a queued step", agentactivity.Activity{State: agentactivity.StateNone})
-	claimed, ok, err := e.s.ClaimTaskTurn(e.ctx, taskID, turn.RuntimeID)
-	if err != nil || !ok {
-		t.Fatal("claim", ok, err)
-	}
-	busy := agentactivity.Activity{State: agentactivity.StateBusy, RunID: &turn.ID, Task: task}
-	e.wantActivityOf(agent, "a step at work", busy)
-	if err := e.s.MarkTaskRunning(e.ctx, claimed, 1); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.s.RecordTaskObservation(e.ctx, claimed, "tool.changed", map[string]any{"toolCallId": "1", "toolName": "shell", "state": "started"}); err != nil {
-		t.Fatal(err)
-	}
-	e.s.Work.Detail(turn.ID, agentactivity.EventCommand, map[string]any{"toolCallId": "1", "command": "make test"})
-	busy.Kind, busy.Text = agentactivity.KindCommand, "make test"
-	e.wantActivityOf(agent, "a step's command", busy)
-
-	// Its own conversation comes first.
-	_, own, err := e.s.InsertMessageAndRun(e.ctx, store.NewRun{AgentID: agent, RunID: uuid.Must(uuid.NewV7()), Text: "go", Start: true, InstanceID: uuid.Must(uuid.NewV7())})
+// taskOf is a task of the Agent whose only step is at work: what the lists tell of the step, and its node and turn.
+func (e *recEnv) taskOf(agent uuid.UUID) (agentactivity.TaskStep, uuid.UUID, store.TaskTurn) {
+	e.t.Helper()
+	a, err := e.s.GetAgent(e.ctx, agent)
 	if err != nil {
-		t.Fatal(err)
+		e.t.Fatal(err)
 	}
-	e.wantActivityOf(agent, "both at work", agentactivity.Activity{State: agentactivity.StateBusy, RunID: &own.ID})
-	r := e.permission(store.PermissionRequest{AgentID: agent, TaskTurnID: &turn.ID, TaskID: &taskID, NodeRunID: &node, Kind: "command", Title: "Run make install"})
-	e.wantActivityOf(agent, "the step waits", agentactivity.Activity{State: agentactivity.StateWaiting, Kind: agentactivity.KindApproval, Text: "make install", RunID: &turn.ID, Task: task})
-	mustExec(t, e.s, `UPDATE permission_requests SET state = 'cancelled', answered_at = now() WHERE id = $1`, r.ID)
+	// Only the project's Manager creates tasks.
+	if _, err := e.s.SetProjectManager(e.ctx, *a.ProjectID, agent); err != nil {
+		e.t.Fatal(err)
+	}
+	task, node, turn := taskConsoleRecordOf(e.t, e.s, a, "openai")
+	turn, ok, err := e.s.ClaimTaskTurn(e.ctx, task, turn.RuntimeID)
+	if err != nil || !ok {
+		e.t.Fatal("claim", ok, err)
+	}
+	if err := e.s.MarkTaskRunning(e.ctx, turn, 1); err != nil {
+		e.t.Fatal(err)
+	}
+	r, err := e.s.GetTask(e.ctx, task)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return agentactivity.TaskStep{TaskID: task, Number: r.View.Task.Number, Title: "fixture", StepTitle: "work"}, node, turn
+}
 
-	// The step's question.
-	q := e.question(agent, "Which one?", &turn.ID)
-	mustExec(t, e.s, `UPDATE inbox_messages SET from_runtime_id = $2 WHERE id = $1`, q, turn.RuntimeID)
-	mustExec(t, e.s, `INSERT INTO task_questions (question_message_id, task_id, runtime_id, node_run_id) VALUES ($1, $2, $3, $4)`, q, taskID, turn.RuntimeID, node)
-	e.wantActivityOf(agent, "the step asks", agentactivity.Activity{State: agentactivity.StateWaiting, Kind: agentactivity.KindQuestion, Text: "Which one?", RunID: &turn.ID, Task: task})
-	mustExec(t, e.s, `UPDATE inbox_questions SET state = 'closed', closed_at = now(), closed_reason = 'task_retry' WHERE message_id = $1`, q)
+func (e *recEnv) endTurn(turn store.TaskTurn, reply string) {
+	e.t.Helper()
+	if _, err := e.s.UpdateTaskTurn(e.ctx, turn.TaskID, turn.ID, "completed", reply, nil, nil); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// The Agent that does a task's step is not the one the person talks to: whatever its conversation does or did last is
+// told as if there were no task, and the step is told beside it.
+func TestActivityOfAnAgentThatWorksInATask(t *testing.T) {
+	e := newRecEnv(t)
+	step, _, turn := e.taskOf(e.agent)
+	e.wantActivity("the conversation is idle", agentactivity.Activity{State: agentactivity.StateNone})
+	e.wantTaskSteps("the conversation is idle", step)
+
+	own := e.send(true, "")
+	e.wantActivity("both at work", agentactivity.Activity{State: agentactivity.StateBusy, RunID: &own.ID})
+	e.wantTaskSteps("both at work", step)
 
 	e.end(own.ID, store.RunEnd{Status: "completed", Text: "My own reply"})
-	if _, err := e.s.UpdateTaskTurn(e.ctx, taskID, turn.ID, "completed", "The step's reply", nil, nil); err != nil {
-		t.Fatal(err)
+	replied := agentactivity.Activity{State: agentactivity.StateDone, Text: "My own reply", RunID: &own.ID, Unseen: true}
+	e.wantActivity("a reply not seen while the step works", replied)
+	e.wantTaskSteps("a reply not seen while the step works", step)
+
+	e.endTurn(turn, "The step's reply")
+	e.wantActivity("the step ended", replied)
+	e.wantTaskSteps("the step ended")
+}
+
+// An approval or a question of a step waits for the person in the task, not in the conversation.
+func TestActivityOfAStepThatWaits(t *testing.T) {
+	e := newRecEnv(t)
+	step, node, turn := e.taskOf(e.agent)
+	waits := step
+	waits.Waiting = true
+	approved := func(id uuid.UUID) {
+		t.Helper()
+		mustExec(t, e.s, `UPDATE permission_requests SET state = 'approved', answered_at = now() WHERE id = $1`, id)
 	}
-	e.wantActivityOf(agent, "both ended", agentactivity.Activity{State: agentactivity.StateDone, Text: "My own reply", RunID: &own.ID, Unseen: true})
-	if kind, text := e.s.Work.Now(turn.ID); kind != "" || text != "" {
-		t.Fatalf("the ended turn still has a tool: %q %q", kind, text)
+	its := e.permission(store.PermissionRequest{AgentID: e.agent, TaskTurnID: &turn.ID, TaskID: &step.TaskID, NodeRunID: &node, Kind: "command", Title: "Run make install"})
+	e.wantActivity("the step needs an approval", agentactivity.Activity{State: agentactivity.StateNone})
+	e.wantTaskSteps("the step needs an approval", waits)
+
+	// One in the conversation is the conversation's, whichever was asked first.
+	run := e.send(true, "")
+	mine := e.permission(store.PermissionRequest{AgentID: e.agent, RunID: &run.ID, Kind: "command", Title: "Run make test"})
+	e.wantActivity("both need an approval", agentactivity.Activity{State: agentactivity.StateWaiting, Kind: agentactivity.KindApproval, Text: "make test", RunID: &run.ID})
+	e.wantTaskSteps("both need an approval", waits)
+	approved(its.ID)
+	e.wantTaskSteps("the step's approval is there", step)
+	approved(mine.ID)
+	e.end(run.ID, store.RunEnd{Status: "completed", Text: "Tested"})
+	replied := agentactivity.Activity{State: agentactivity.StateDone, Text: "Tested", RunID: &run.ID, Unseen: true}
+
+	q := e.question(e.agent, "Which one?", nil)
+	mustExec(t, e.s, `UPDATE inbox_messages SET from_runtime_id = $2 WHERE id = $1`, q, turn.RuntimeID)
+	mustExec(t, e.s, `INSERT INTO task_questions (question_message_id, task_id, runtime_id, node_run_id) VALUES ($1, $2, $3, $4)`, q, step.TaskID, turn.RuntimeID, node)
+	e.wantActivity("the step asks", replied)
+	e.wantTaskSteps("the step asks", waits)
+	e.endTurn(turn, "I asked you")
+	e.wantTaskSteps("the step asked and ended its turn", waits)
+	mustExec(t, e.s, `UPDATE inbox_questions SET state = 'closed', closed_at = now(), closed_reason = 'task_retry' WHERE message_id = $1`, q)
+	e.wantActivity("nothing is left", replied)
+	e.wantTaskSteps("nothing is left")
+}
+
+// Several tasks at once are told in the order of their numbers, whatever each of them does.
+func TestActivityOfAnAgentInTwoTasks(t *testing.T) {
+	e := newRecEnv(t)
+	first, _, _ := e.taskOf(e.agent)
+	second, node, turn := e.taskOf(e.agent)
+	e.wantTaskSteps("both at work", first, second)
+	mustExec(t, e.s, `UPDATE task_turns SET started_at = 1 WHERE id = $1`, turn.ID)
+	e.wantTaskSteps("the second began first", first, second)
+	e.permission(store.PermissionRequest{AgentID: e.agent, TaskTurnID: &turn.ID, TaskID: &second.TaskID, NodeRunID: &node, Kind: "command", Title: "Run make"})
+	second.Waiting = true
+	e.wantTaskSteps("the second waits", first, second)
+	e.wantActivity("in two tasks", agentactivity.Activity{State: agentactivity.StateNone})
+}
+
+// Background work and sleep of a step are not the conversation's. A step that sleeps is still a step the Agent has.
+func TestBackgroundWorkAndSleepOfAStep(t *testing.T) {
+	e := newRecEnv(t)
+	step, node, turn := e.taskOf(e.agent)
+	listed := func(when string, background int, asleep bool) {
+		t.Helper()
+		a, err := e.s.GetAgentListItem(e.ctx, e.agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Busy || a.BackgroundTasks != background || (a.Sleep != nil) != asleep {
+			t.Fatalf("%s: busy %v, %d background tasks, sleep %+v", when, a.Busy, a.BackgroundTasks, a.Sleep)
+		}
 	}
+	background := func(executor uuid.UUID, run, turn *uuid.UUID) {
+		t.Helper()
+		if err := e.s.SaveBackgroundTask(e.ctx, store.BackgroundTask{Key: uuid.Must(uuid.NewV7()), AgentID: executor, RunID: run, TaskTurnID: turn, NativeID: "1", Runtime: "claude-code",
+			Kind: "command", Label: "make", StartedAt: time.Now(), Status: "running"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sleep := func(kind, mode, key string, task, runtime, node *uuid.UUID, epoch *int, source uuid.UUID) {
+		t.Helper()
+		mustExec(t, e.s, `INSERT INTO agent_sleeps (id, scope_key, scope_kind, mode, agent_id, task_id, runtime_id, node_run_id, session_epoch, source_run_id, action_id, body_hash, receipt, state, seconds,
+				entered_at, wake_at, timer_run_id, revision)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, zeroblob(32), '{}', 'sleeping', 60, now(), now() + 60000000, $12, 1)`,
+			uuid.New(), key, kind, mode, e.agent, task, runtime, node, epoch, source, uuid.New(), uuid.New())
+	}
+
+	background(turn.RuntimeID, nil, &turn.ID)
+	listed("a step's background task", 0, false)
+	e.endTurn(turn, "Later")
+	sleep("task", "task_node", "task/"+step.TaskID.String()+"/agent/"+e.agent.String(), &step.TaskID, &turn.RuntimeID, &node, nil, turn.ID)
+	listed("a step's sleep", 0, false)
+	e.wantTaskSteps("a step's sleep", step)
+
+	run := e.send(true, "")
+	background(e.agent, &run.ID, nil)
+	e.end(run.ID, store.RunEnd{Status: "completed", Text: "Later"})
+	listed("the conversation's background task", 1, false)
+	epoch := 1
+	sleep("normal", "normal", "normal/"+e.agent.String(), nil, nil, nil, &epoch, run.ID)
+	listed("the conversation's sleep", 1, true)
+	e.wantTaskSteps("both asleep", step)
+	mustExec(t, e.s, `DELETE FROM agent_sleeps WHERE scope_kind = 'task'`)
+	e.wantTaskSteps("only the conversation sleeps")
 }
 
 // Lists are read every few seconds: the document of a task, which can be large, is read once for a turn, also for a turn
 // outside every step.
 func TestActivityReadsATasksDocumentOnce(t *testing.T) {
-	for name, step := range map[string]bool{"a step's turn": true, "a turn outside every step": false} {
+	for name, inStep := range map[string]bool{"a step's turn": true, "a turn outside every step": false} {
 		t.Run(name, func(t *testing.T) {
 			e := newRecEnv(t)
-			taskID, _, agent, turn := taskConsoleRecord(t, e.s)
-			if _, ok, err := e.s.ClaimTaskTurn(e.ctx, taskID, turn.RuntimeID); err != nil || !ok {
-				t.Fatal("claim", ok, err)
-			}
-			if !step {
+			step, _, turn := e.taskOf(e.agent)
+			if !inStep {
 				mustExec(t, e.s, `UPDATE task_turns SET node_run_id = NULL WHERE id = $1`, turn.ID)
 			}
-			want := agentactivity.Activity{State: agentactivity.StateBusy, RunID: &turn.ID,
-				Task: &agentactivity.Task{ID: taskID, Number: 1, Title: "fixture", StepTitle: "work"}}
-			e.wantActivityOf(agent, "first read", want)
-			mustExec(t, e.s, `UPDATE task_records SET document = json_set(document, '$.view.task.title', 'read again') WHERE id = $1`, taskID)
-			e.wantActivityOf(agent, "second read", want)
+			e.wantTaskSteps("first read", step)
+			mustExec(t, e.s, `UPDATE task_records SET document = json_set(document, '$.view.task.title', 'read again') WHERE id = $1`, step.TaskID)
+			e.wantTaskSteps("second read", step)
 		})
 	}
 }
@@ -428,11 +539,14 @@ func TestActivitiesOfSeveralAgents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := e.s.AgentActivities(e.ctx, []uuid.UUID{e.agent, other.ID})
+	got, steps, err := e.s.AgentActivities(e.ctx, []uuid.UUID{e.agent, other.ID})
 	if err != nil || len(got) != 2 || got[e.agent].RunID == nil || *got[e.agent].RunID != run.ID || got[other.ID].State != agentactivity.StateNone {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if got, err = e.s.AgentActivities(e.ctx, nil); err != nil || len(got) != 0 {
+	if len(steps) != 0 {
+		t.Fatalf("no tasks: %+v", steps)
+	}
+	if got, _, err = e.s.AgentActivities(e.ctx, nil); err != nil || len(got) != 0 {
 		t.Fatalf("no Agents: %+v %v", got, err)
 	}
 }

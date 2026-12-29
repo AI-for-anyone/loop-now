@@ -331,8 +331,9 @@ func TestCLIsAndCredentials(t *testing.T) {
 func TestDeleteProjectReleasesAgents(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	var removed []uuid.UUID
+	var removed, projects []uuid.UUID
 	e.svc.AgentRemoved = func(id uuid.UUID) { removed = append(removed, id) }
+	e.svc.ProjectRemoved = func(id uuid.UUID) { projects = append(projects, id) }
 	_, err := e.svc.CreateProject(ctx, "a/b")
 	wantCode(t, err, apperr.CodeValidationFailed)
 	p, err := e.svc.CreateProject(ctx, "Temporary")
@@ -364,5 +365,8 @@ func TestDeleteProjectReleasesAgents(t *testing.T) {
 	}
 	if slices.Contains(released, keep.ID) {
 		t.Fatal("Agents in other scopes should not be released")
+	}
+	if !slices.Equal(projects, []uuid.UUID{p.ID}) {
+		t.Fatalf("the project itself should be reported removed once: %v", projects)
 	}
 }

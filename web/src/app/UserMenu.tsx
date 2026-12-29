@@ -50,12 +50,11 @@ const menuItemClass = (active: boolean) =>
 // Bottom-left account row and upward-opening menu (replaces ScopeSwitcher + Settings gear).
 // Shows the signed-in Loop Now account by name, else by email (masked on the row, which stays on screen; in full in the
 // opened menu), else as "Loop Now account" (never its id); when not signed in, this computer's name and "Not signed in",
-// paired with the live connection dot. Names and emails are shown isolated (<bdi>), as they may run right to left. Opens Overview
-// (with the unread messages from outside: plugins, outside identities, the platform; a dot on the row says that there are some), Tasks
-// and Terminal, Get started
+// paired with the live connection dot. Names and emails are shown isolated (<bdi>), as they may run right to left. Opens Overview,
+// Tasks and Terminal, Get started
 // (while the first run is not done, with how far it got), Settings, AI coding tools, Chrome extension, Remote access, Appearance, Platform management
 // (Plugin market, Skills library, Stats, External identities), and a connection + server version footer.
-export function UserMenu({ onNavigate, outside = 0 }: { onNavigate?: () => void; outside?: number }) {
+export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const connection = useConnectionStatus()
@@ -126,7 +125,7 @@ export function UserMenu({ onNavigate, outside = 0 }: { onNavigate?: () => void;
       <DropdownMenu.Trigger asChild>
         <button
           type="button"
-          aria-label={[text.userMenu.trigger(primaryName), outside > 0 && t.leftSide.outside(outside)].filter(Boolean).join(' · ')}
+          aria-label={text.userMenu.trigger(primaryName)}
           className="group flex h-14 w-full min-w-0 cursor-pointer items-center gap-3 px-4 text-left transition-colors outline-none hover:bg-sidebar-hover focus-visible:shadow-focus data-[state=open]:bg-sidebar-hover"
         >
           <span
@@ -149,7 +148,6 @@ export function UserMenu({ onNavigate, outside = 0 }: { onNavigate?: () => void;
               {secondaryLine}
             </span>
           </span>
-          {outside > 0 && <span aria-hidden="true" data-outside-dot title={t.leftSide.outside(outside)} className="size-2 shrink-0 rounded-full bg-fresh-text" />}
           <NavIcon name="updown" className="size-4 shrink-0 text-sidebar-group [stroke-width:1.75]" />
         </button>
       </DropdownMenu.Trigger>
@@ -185,13 +183,6 @@ export function UserMenu({ onNavigate, outside = 0 }: { onNavigate?: () => void;
           <DropdownMenu.Item onSelect={() => go('/')} className={menuItemClass(pathname === '/')}>
             <NavIcon name="overview" className="size-4 text-ink-500 [stroke-width:1.9]" />
             <span className="min-w-0 flex-1 truncate">{text.items.overview}</span>
-            {outside > 0 && (
-              <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-fresh-text tabular-nums">
-                <span aria-hidden="true" className="size-2 rounded-full bg-current" />
-                <span aria-hidden="true">{outside}</span>
-                <span className="sr-only">{t.leftSide.outside(outside)}</span>
-              </span>
-            )}
           </DropdownMenu.Item>
           <DropdownMenu.Item onSelect={() => go('/tasks')} className={menuItemClass(pathname === '/tasks')}>
             <NavIcon name="tasks" className="size-4 text-ink-500 [stroke-width:1.9]" />

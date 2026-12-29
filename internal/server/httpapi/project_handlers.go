@@ -254,14 +254,14 @@ func (s *Server) writeAgentList(w http.ResponseWriter, r *http.Request, scope st
 	writeJSON(w, http.StatusOK, out)
 }
 
-// agentList is the answer that lists the Agents, each with what it does now or did last. A plugin sees of that what its
-// scopes allow: the words of a run need runs.read, a task needs tasks.read.
+// agentList is the answer that lists the Agents, each with what it does now or did last and its steps in tasks. A plugin
+// sees of that what its scopes allow: the words of a run need runs.read, the steps need tasks.read.
 func (s *Server) agentList(ctx context.Context, items []store.AgentListItem) (apitypes.AgentList, error) {
 	ids := make([]uuid.UUID, len(items))
 	for i, it := range items {
 		ids[i] = it.ID
 	}
-	activities, err := s.Store.AgentActivities(ctx, ids)
+	activities, steps, err := s.Store.AgentActivities(ctx, ids)
 	if err != nil {
 		return apitypes.AgentList{}, err
 	}
@@ -277,9 +277,9 @@ func (s *Server) agentList(ctx context.Context, items []store.AgentListItem) (ap
 			}
 		}
 		if hidden("tasks.read") {
-			a.Task = nil
+			delete(steps, it.ID)
 		}
-		out.Agents = append(out.Agents, apitypes.FromAgentListItem(it, a))
+		out.Agents = append(out.Agents, apitypes.FromAgentListItem(it, a, steps[it.ID]))
 	}
 	return out, nil
 }

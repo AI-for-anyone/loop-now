@@ -24,7 +24,7 @@ const maxWords = 16 << 10
 // it without reading run records. It is kept in memory only: after a server restart no reply is being worked on. The zero value is ready.
 type Work struct {
 	mu sync.Mutex
-	// turns are the runs and task turns between Begin and End; what is told of any other is dropped.
+	// turns are the runs between Begin and End; what is told of any other is dropped.
 	turns map[uuid.UUID]*turnWork
 }
 
@@ -46,7 +46,7 @@ type toolCall struct {
 	ended bool
 }
 
-// Begin says that a run or task turn is being worked on.
+// Begin says that a run is being worked on.
 func (w *Work) Begin(turn uuid.UUID) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -58,7 +58,7 @@ func (w *Work) Begin(turn uuid.UUID) {
 	}
 }
 
-// End says that a run or task turn has ended.
+// End says that a run has ended.
 func (w *Work) End(turn uuid.UUID) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

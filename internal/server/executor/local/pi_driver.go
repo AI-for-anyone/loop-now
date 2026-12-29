@@ -140,14 +140,13 @@ func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 		args = append(args, "-e", e.o.CodexServiceTierExtension)
 		env = append(env, "LOOP_NOW_CODEX_SERVICE_TIER="+*resolved)
 	}
-	// Loop Now's browser tools come as an extension of Loop Now's own, which Pi loads whatever else it loads (see
-	// piBrowserEnv).
-	if command := e.browserCommand(snap); command != "" {
-		if !authhelper.ValidatePiBrowserEntry(e.o.PiBrowserExtension) {
-			return started{}, fail(executor.ErrPiStartFailed, "Loop Now's browser tools for Pi are not available in this installation.")
+	// Loop Now's own tools come as an extension of Loop Now's, which Pi loads whatever else it loads (see piToolServers).
+	if loopctl, servers := e.toolServers(snap); len(servers) > 0 {
+		if !authhelper.ValidatePiToolsEntry(e.o.PiToolsExtension) {
+			return started{}, fail(executor.ErrPiStartFailed, "Loop Now's own tools for Pi are not available in this installation.")
 		}
-		args = append(args, "-e", e.o.PiBrowserExtension)
-		env = append(env, piBrowserEnv(command)...)
+		args = append(args, "-e", e.o.PiToolsExtension)
+		env = append(env, piToolServers(loopctl, servers)...)
 	}
 	cmd := exec.Command(found.Path, args...)
 	cmd.Env = env
@@ -214,7 +213,7 @@ func piEnv(env []string, agentDir, foundIn string) []string {
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
 		switch k {
-		case "PI_CODING_AGENT_DIR", "PI_OFFLINE", "LOOP_NOW_PERMISSION_MODE", "LOOP_NOW_PERMISSION_NONCE", "LOOP_NOW_BROWSER_MCP", "LOOP_NOW_BROWSER_TOOLS":
+		case "PI_CODING_AGENT_DIR", "PI_OFFLINE", "LOOP_NOW_PERMISSION_MODE", "LOOP_NOW_PERMISSION_NONCE", "LOOP_NOW_TOOLS_LOOPCTL", "LOOP_NOW_TOOLS":
 			continue
 		case "PATH":
 			kv = "PATH=" + strings.Join(picli.PathWith(filepath.SplitList(v), foundIn), string(os.PathListSeparator))

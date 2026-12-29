@@ -153,6 +153,8 @@ type NewRun struct {
 	TriggerInboxID *uuid.UUID
 	Origin         string
 	WakeSleepID    *uuid.UUID
+	// ShownDrawingID is the drawing shown beside the conversation when the message was sent.
+	ShownDrawingID *uuid.UUID
 }
 
 // InsertMessageAndRun writes, in one transaction, the user message, its run, and the queued or dispatched event.
@@ -230,8 +232,8 @@ func (s *Store) insertMessageAndRunTx(ctx context.Context, tx *db.Tx, in NewRun)
 			}
 			return err
 		}
-		msg, err = scanMessage(tx.QueryRow(ctx, `INSERT INTO conversation_messages (id, agent_id, role, text, run_id, session_epoch, seq, created_at)
-			VALUES ($1, $2, 'user', $3, $4, $5, $6, $7) RETURNING `+messageColumns, msgID, in.AgentID, in.Text, run.ID, epoch, messageSeq, now))
+		msg, err = scanMessage(tx.QueryRow(ctx, `INSERT INTO conversation_messages (id, agent_id, role, text, run_id, session_epoch, seq, created_at, shown_drawing_id)
+			VALUES ($1, $2, 'user', $3, $4, $5, $6, $7, $8) RETURNING `+messageColumns, msgID, in.AgentID, in.Text, run.ID, epoch, messageSeq, now, in.ShownDrawingID))
 		if err != nil {
 			return err
 		}

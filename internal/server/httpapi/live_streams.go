@@ -259,10 +259,11 @@ func (s *Server) openDrawingListStream(ctx context.Context, cursor string) (live
 	if s.Drawings == nil {
 		return liveStream{}, errNoDrawings
 	}
-	return s.openCoordStream(ctx, coord.DrawingListStream, cursor, func() (any, error) {
+	ls, err := s.openCoordStream(ctx, coord.DrawingListStream, cursor, func() (any, error) {
 		list, err := s.Drawings.List(ctx, nil)
 		return drawings.ListSnapshot{Drawings: list}, err
 	})
+	return ls.watching(s.Drawings.WatchList), err
 }
 
 // openDrawingStream opens the stream of one drawing (GET /drawings/{drawingId}/events).
@@ -273,10 +274,21 @@ func (s *Server) openDrawingStream(ctx context.Context, id uuid.UUID, cursor str
 	if _, _, err := s.Drawings.Get(ctx, id); err != nil {
 		return liveStream{}, err
 	}
-	return s.openCoordStream(ctx, coord.DrawingStream(id.String()), cursor, func() (any, error) {
+	ls, err := s.openCoordStream(ctx, coord.DrawingStream(id.String()), cursor, func() (any, error) {
 		d, revision, err := s.Drawings.Get(ctx, id)
-		return drawings.Snapshot{Drawing: d, Revision: revision}, err
+		return drawings.Snapshot{Drawing: d, Revision: revision, AgentsDrawing: s.Drawings.AgentsDrawing(id)}, err
 	})
+	return ls.watching(func() func() { return s.Drawings.Watch(id) }), err
+}
+
+// watching has something looked at while the stream is followed: watch begins it and returns what ends it.
+func (ls liveStream) watching(watch func() func()) liveStream {
+	follow := ls.follow
+	ls.follow = func(ctx context.Context, after string, emit func([]sseOut) bool) error {
+		defer watch()()
+		return follow(ctx, after, emit)
+	}
+	return ls
 }
 
 // openCoordStream opens the coordinator's stream key: after cursor when it is still kept, otherwise with a snapshot.

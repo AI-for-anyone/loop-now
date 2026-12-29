@@ -171,6 +171,13 @@ export LOOP_NOW_PLUGIN_HOST_ENTRY="$PWD/plugins/host/dist/main.js"
 export LOOP_NOW_PLUGIN_OFFICIAL_DIR="$PWD/plugins/official"
 ```
 
+Agents draw with a small Node program, built from `drawing-helper/`. The server runs it when `LOOP_NOW_DRAWING_HELPER` is set:
+
+```sh
+(cd drawing-helper && npm ci --ignore-scripts && npm run build -- --with-fonts)
+export LOOP_NOW_DRAWING_HELPER="$PWD/drawing-helper/dist/main.js"
+```
+
 Set these before starting `bin/loop-server`. `dist/main.js` is a single self-contained file and can be copied elsewhere. Optional tool integrations may require their own dependencies and credentials.
 
 #### Moving from a PostgreSQL-based release

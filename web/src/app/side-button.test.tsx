@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { createRoot } from 'react-dom/client'
@@ -74,16 +74,25 @@ describe('the button of the left side', () => {
     expect(room()).toBe('0px')
   })
 
+  // The time of a slide stands still until the test moves it on: on a slow computer it would be over between two clicks.
+  function holdSlide() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => void vi.useRealTimers())
+    return () => act(() => vi.advanceTimersByTime(1000))
+  }
+
   it('while the page slides over the left side, that is still there and takes no clicks; then it is gone', async () => {
     withMotion()
     await open()
-    const user = userEvent.setup()
     const side = sidebar()
-    await user.click(button())
+    act(() => button().focus())
+    const finish = holdSlide()
+    fireEvent.click(button())
     expect(side).toBeInTheDocument()
     expect(side.closest('[inert]')).not.toBeNull()
     expect(page()).toHaveClass('nav:transition-[margin-left]')
-    await waitFor(() => expect(side).not.toBeInTheDocument())
+    finish()
+    expect(side).not.toBeInTheDocument()
     expect(page()).not.toHaveClass('nav:transition-[margin-left]')
     expect(button()).toHaveFocus()
   })
@@ -91,12 +100,15 @@ describe('the button of the left side', () => {
   it('opened again half way, the left side stays and takes clicks at once', async () => {
     withMotion()
     await open()
-    const user = userEvent.setup()
     const side = sidebar()
-    await user.click(button())
-    await user.click(button())
+    const finish = holdSlide()
+    fireEvent.click(button())
+    expect(side.closest('[inert]')).not.toBeNull()
+    fireEvent.click(button())
     expect(side.closest('[inert]')).toBeNull()
-    await waitFor(() => expect(page()).not.toHaveClass('nav:transition-[margin-left]'))
+    expect(page()).toHaveClass('nav:transition-[margin-left]')
+    finish()
+    expect(page()).not.toHaveClass('nav:transition-[margin-left]')
     expect(sidebar()).toBe(side)
   })
 })

@@ -49,7 +49,8 @@ describe('demo API', () => {
     expect(projects.projects.map((project) => project.name)).toEqual(['notes-app'])
     const agents = await body<{ agents: Schemas['AgentListItem'][] }>(demo.handle('GET', `/projects/${demo.ids.project}/agents`, new URLSearchParams(), null))
     expect(agents.agents.map((agent) => [agent.name, agent.busy])).toEqual([['builder', true], ['reviewer', false]])
-    expect(agents.agents.map(({ activity }) => [activity.state, activity.kind, activity.task?.number])).toEqual([['waiting', 'approval', undefined], ['busy', null, 7]])
+    expect(agents.agents.map(({ activity }) => [activity.state, activity.kind])).toEqual([['waiting', 'approval'], ['done', null]])
+    expect(agents.agents.map(({ taskSteps }) => taskSteps.map(({ number }) => number))).toEqual([[], [7]])
     const pending = await body<Schemas['InboxPending']>(demo.handle('GET', '/inbox/pending', new URLSearchParams(), null))
     expect(pending.questions.map(({ message }) => [message.from.name, message.question?.permissionRequestId])).toEqual([['builder', demo.ids.approval]])
     const status = await body<Schemas['AgentStatus']>(demo.handle('GET', `/agents/${demo.ids.builder}/status`, new URLSearchParams(), null))
@@ -139,6 +140,15 @@ describe('demo replies', () => {
     expect(status).toMatchObject({ busy: false, currentRun: null, permissionRequests: [], queued: { normal: 0 } })
     const again = demo.handle('POST', `/permission-requests/${demo.ids.approval}/answer`, new URLSearchParams(), { decision: 'approve' })
     expect(again.status).toBe(409)
+  })
+})
+
+describe('drawings', () => {
+  it('there are none, and none can be made', async () => {
+    const demo = await import('./api')
+    expect(demo.snapshot('drawings')).toEqual({ drawings: [] })
+    expect(await demo.handle('GET', '/drawings', new URLSearchParams(), null).json()).toEqual({ drawings: [] })
+    expect(demo.handle('POST', '/projects/x/drawings', new URLSearchParams(), { name: 'x' }).ok).toBe(false)
   })
 })
 

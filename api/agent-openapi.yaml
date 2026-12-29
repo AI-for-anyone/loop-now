@@ -3010,6 +3010,7 @@ components:
 - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403)
 - terminal_limit: the most terminals that may run at once (8) are running (409)
 - drawing_unreadable: the file of the drawing cannot be read as a drawing now (it is something else, or only half written); it was left as it is (409)
+- working_folder_missing: the folder the person picked for the Agent (Agent.workingDirectory) is not a folder on this computer any more (409)
 - internal_error: internal server error (500)
 ",
         "enum": [
@@ -3079,6 +3080,7 @@ components:
           "confirmation_required",
           "terminal_limit",
           "drawing_unreadable",
+          "working_folder_missing",
           "background_task_not_found",
           "background_task_ended",
           "permission_request_answered",

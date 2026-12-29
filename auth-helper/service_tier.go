@@ -14,9 +14,9 @@ func ValidateServiceTierEntry(path string) bool { return validEntry(path, "codex
 // (pi-permission-gate.mjs), installed by Install with the other assets.
 func ValidatePermissionGateEntry(path string) bool { return validEntry(path, "pi-permission-gate.mjs") }
 
-// ValidatePiBrowserEntry admits only the binary's own Pi extension of Loop Now's
-// browser tools (pi-browser-tools.mjs), installed with the other assets.
-func ValidatePiBrowserEntry(path string) bool { return validEntry(path, "pi-browser-tools.mjs") }
+// ValidatePiToolsEntry admits only the binary's own Pi extension of Loop Now's
+// own tools (pi-loop-now-tools.mjs), installed with the other assets.
+func ValidatePiToolsEntry(path string) bool { return validEntry(path, "pi-loop-now-tools.mjs") }
 
 // validEntry reports whether path is a regular file whose content is the
 // embedded asset name.

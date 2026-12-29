@@ -1,8 +1,6 @@
 // Package drawings keeps the drawings of the projects: Excalidraw files in the folder "drawings" of a project's context
 // folder, which people in the console, Agents and other programs change at the same time. The console's requests
 // (httpapi) and the Agents' tools use the same Service.
-//
-// So far this is the interface only: there are no drawings, and Create fails.
 package drawings
 
 import (
@@ -72,6 +70,8 @@ type Content struct {
 	// LastChanges says who changed each element last, by element id, the deleted ones included. It is not in the
 	// drawing's file; an element that has not been changed since the file was first seen has none.
 	LastChanges map[string]ElementChange `json:"-"`
+
+	scene *scene // the same as it is in memory, for Change.From
 }
 
 // ElementChange is the last change of one element. Revision is the drawing's after that change, so an Agent can tell
@@ -96,6 +96,10 @@ type Change struct {
 	ClientID string            `json:"clientId"`
 	Elements []json.RawMessage `json:"elements"`
 	AppState AppState          `json:"appState"`
+	// From is what the drawing held when the change was made, for one who may not see what comes in between (an Agent).
+	// When someone changed one of the change's elements since, nothing is changed, and Applied.Outdated names them. nil:
+	// each element is taken that is newer than the one there.
+	From *Content `json:"-"`
 }
 
 // Applied is what a change did (the DrawingRevision schema).

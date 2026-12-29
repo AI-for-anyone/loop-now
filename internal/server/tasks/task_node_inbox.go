@@ -45,7 +45,7 @@ func (s *Service) SendNodeInboxMessage(ctx context.Context, p auth.Principal, ta
 		if s.larkDispatchPaused(target.RuntimeID) {
 			return nil, store.TaskConsoleConflict(m, target, "chat_unavailable")
 		}
-		rec, ids, e := s.Store.EnqueueTaskNodeInboxTx(ctx, m, target, in.Text, in.WhenBusy, in.ImageIDs...)
+		rec, ids, e := s.Store.EnqueueTaskNodeInboxTx(ctx, m, target, in.Text, in.WhenBusy, in.ShownDrawingID, in.ImageIDs...)
 		if e != nil {
 			return nil, e
 		}

@@ -17,6 +17,7 @@ description: 查找监听地址、数据目录、插件路径、并发进程数�
 | `LOOP_NOW_WORK_ROOT` | 持久的 Agent 工作区与运行文件；和数据目录一样，同时只给一个服务端实例（由 `.loop-now-server.lock` 锁定） |
 | `LOOP_NOW_CONTEXT_DIR` | 共享的项目（`projects/<id>/`）与全局（`global/`）上下文文件夹；默认为服务端用户的 `~/.loop_now` |
 | `LOOP_NOW_PLUGIN_HOST_ENTRY` | 插件宿主入口的绝对路径，由 Node 运行；不设置则插件的平台侧不运行 |
+| `LOOP_NOW_DRAWING_HELPER` | 替 Agent 画图的程序的入口文件的绝对路径，需要时由 Node 运行；不设置则 Agent 不能画图。编辑器的字体取自服务端提供的控制台，或入口文件旁边的 `fonts/` 文件夹 |
 | `LOOP_NOW_PLUGIN_OFFICIAL_DIR` | 随平台发布的官方插件目录（每个插件一个目录）；不设置则没有 `builtin` 安装来源 |
 | `LOOP_NOW_PLUGIN_MARKET_URL` | 官方插件市场 `loop-now-market.json` 的 `https` 地址；默认为官方市场索引，可指向其他地址 |
 | `LOOP_NOW_PI_MAX_PROCESSES` | `0` 表示不限；正数限制 Agent 运行时进程的数量（所有 CLI，名字是历史沿用） |
@@ -57,11 +58,12 @@ description: 查找监听地址、数据目录、插件路径、并发进程数�
 | `loop-server` | 内嵌控制台的服务端，在自己的端口上于 `/` 提供控制台 |
 | `loopctl-dist/` | 各平台的 `loopctl` |
 | `plugins/host/main.js`、`plugins/official/` | 插件宿主与官方插件 |
+| `drawing-helper/` | 替 Agent 画图、把图做成图片的程序，附带其中各部分的许可证（`THIRD-PARTY-LICENSES.txt`） |
 | `loop-now-browser-host` | Chrome 的 native messaging 帮手程序，告诉 Loop Now 的扩展这个服务端在哪；服务端登记它时把它复制到 `<数据目录>/browser-host`（见 [Agent 用你的 Chrome](../guide/browser.md)） |
 | `browser-extension/` | Loop Now 的 Chrome 扩展，开发用：服务端在 `<数据目录>/browser-extension` 里放一份，用“加载已解压的扩展程序”加载 |
-| `runtime/node/` | Node 24.21.0（带 npm），给插件宿主用 |
+| `runtime/node/` | Node 24.21.0（带 npm），给插件宿主和画图程序用 |
 
-`LOOP_NOW_NODE_BIN`、`LOOP_NOW_LOOPCTL_DIST_DIR`、`LOOP_NOW_PLUGIN_HOST_ENTRY`、`LOOP_NOW_PLUGIN_OFFICIAL_DIR` 没有设置、而 `loop-server` 旁边有对应文件时就用它们，机器上不必另装 Node。发行包不带任何 Agent CLI：Claude Code、Codex、Pi、Antigravity、Grok 由使用者自己安装，服务端到登录 shell 的 `PATH` 上找；Agent 也用这个 `PATH` 跑，和使用者的终端一样（随包的 Node 不放进去）。
+`LOOP_NOW_NODE_BIN`、`LOOP_NOW_LOOPCTL_DIST_DIR`、`LOOP_NOW_PLUGIN_HOST_ENTRY`、`LOOP_NOW_PLUGIN_OFFICIAL_DIR`、`LOOP_NOW_DRAWING_HELPER` 没有设置、而 `loop-server` 旁边有对应文件时就用它们，机器上不必另装 Node。发行包不带任何 Agent CLI：Claude Code、Codex、Pi、Antigravity、Grok 由使用者自己安装，服务端到登录 shell 的 `PATH` 上找；Agent 也用这个 `PATH` 跑，和使用者的终端一样（随包的 Node 不放进去）。
 
 | 变量 | 用途 |
 | --- | --- |
@@ -92,7 +94,7 @@ description: 查找监听地址、数据目录、插件路径、并发进程数�
 
 ## 终端 {#terminal}
 
-控制台里的**终端**在伪终端上运行这台电脑当前用户的 shell，和用 SSH 登录的终端一样：全屏程序、颜色、改窗口大小和 Ctrl-C 都能用。主要给远程用（手机或别的电脑通过远程访问进来），在电脑本机的控制台里也能用。
+控制台里的**终端**在伪终端上运行这台电脑当前用户的 shell，和用 SSH 登录的终端一样：全屏程序、颜色、改窗口大小和 Ctrl-C 都能用。主要给远程用（手机或别的电脑通过远程访问进来），在电脑本机的控制台里也能用。从某个 Agent 的三个点里打开时，直接开在这个 Agent 的工作文件夹。
 
 - **默认关闭。** 在**设置 › 终端**里打开，要你在这台电脑上确认：桌面应用（macOS）弹出系统自己的验证，按指纹或输开机密码，通过后才给页面一个只对这次改动有效、只能用一次的确认。不带确认的本机接口请求（Agent 的 shell 也能发）会被拒绝。不由桌面应用运行的服务端没法确认，只能在启动时用 `LOOP_NOW_TERMINAL=on` 打开。关闭不用确认，会结束所有终端。
 - **谁能用。** 这台电脑上的控制台；通过这台电脑登录的 Loop Now 账号配对的设备（从手机 App 或 `loop-now.app/computers` 打开的）；用配对码配对的设备，要你在设备列表里逐台允许，同样要确认。这台电脑退出账号或换了账号，账号配对的设备立刻不能用；移除设备或收回它的权限，它的终端连接立刻断开。外部身份的令牌、插件和 Agent 永远用不了终端。

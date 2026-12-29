@@ -12,7 +12,7 @@ import { ghTemplate, providers } from '@/test/config'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { acpCommandDefinition, acpRuntimeId, runtimeDefinitions } from '@/test/runtimes'
-import { actAsPhone, baseHandlers, findPanelTab, panel, setWindowWidth } from '@/test/shell'
+import { actAsPhone, baseHandlers, findPanelTab, openInPanel, panel, setWindowWidth } from '@/test/shell'
 
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name })
 
@@ -241,11 +241,13 @@ describe('Header bar', () => {
     expect(within(header).queryByTitle('Project Manager')).toBeNull()
   })
 
-  it('keyboard focus goes from the More button beside the name to the button that opens the panel', async () => {
+  it('keyboard focus goes from the More button beside the name to the button that shows what was hidden', async () => {
     const { user, title, header } = await open(makeAgent({ name: 'Agent A' }), 'chat')
     const more = within(header).getByRole('button', { name: 'More' })
-    const show = await within(header).findByRole('button', { name: 'Open side panel' })
     expect(title.closest('[data-agent-identity]')).toContainElement(more)
+    await openInPanel(user, 'Config')
+    await user.click(screen.getByRole('button', { name: 'Hide side panel' }))
+    const show = await within(header).findByRole('button', { name: 'Open side panel' })
     expect(show).toHaveAttribute('title', 'Open side panel (Ctrl+Shift+B)')
     more.focus()
     await user.tab()

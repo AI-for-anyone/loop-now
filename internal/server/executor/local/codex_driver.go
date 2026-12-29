@@ -353,9 +353,7 @@ func (cd codexDriver) ready(ctx context.Context, p *proc, spec startSpec) error 
 	if b, err := os.ReadFile(d.prompt); err == nil {
 		opts.DeveloperInstructions = string(b)
 	}
-	if cmd := e.browserCommand(snap); cmd != "" {
-		opts.Config = codexBrowserMCP(cmd)
-	}
+	opts.Config = codexToolServers(e.toolServers(snap))
 	// A new thread and a fork take the settings' service tier by themselves when none is chosen; a thread that continues
 	// takes the one it last ran at, so it is given one.
 	opts.ServiceTier, cp.tierGiven = value(cp.tier), cp.tier != nil

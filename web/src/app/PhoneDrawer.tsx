@@ -4,6 +4,9 @@ import { DropdownMenu } from 'radix-ui'
 import { ChevronRight, Folder, FolderOpen, LayoutGridIcon, ListChecksIcon, MoreHorizontal, SettingsIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { pendingTotal, useInboxPending, type PendingCounts } from '@/api/console-inbox'
+import { useDrawings, type Drawing } from '@/api/drawings'
+import { PhoneDrawingRows } from '@/features/drawings/lazy'
+import { useTerminalAccess } from '@/api/terminal'
 import { tasksPath, useAllProjectTaskCounts, useTaskList } from '@/api/tasks'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { NavIcon } from '@/components/NavIcon'
@@ -43,6 +46,8 @@ function ProjectTreeNode({
   agents,
   agentsLoading,
   agentsError,
+  drawings,
+  drawingsOpen,
   searching,
   projectPending,
   pendingByAgent,
@@ -50,6 +55,7 @@ function ProjectTreeNode({
   reachable,
   activeRowRef,
   onToggle,
+  onOpenDrawings,
   onCreateAgent,
   onClose,
 }: {
@@ -64,6 +70,8 @@ function ProjectTreeNode({
   agents: Schemas['AgentListItem'][]
   agentsLoading: boolean
   agentsError: unknown
+  drawings: readonly Drawing[]
+  drawingsOpen: boolean
   searching: boolean
   projectPending: PendingCounts | undefined
   pendingByAgent: ReadonlyMap<string, PendingCounts>
@@ -72,6 +80,7 @@ function ProjectTreeNode({
   reachable: boolean
   activeRowRef: Ref<HTMLAnchorElement>
   onToggle: (projectId: string) => void
+  onOpenDrawings: (projectId: string, open: boolean) => void
   onCreateAgent: (project: Schemas['Project']) => void
   onClose?: () => void
 }) {
@@ -214,6 +223,7 @@ function ProjectTreeNode({
               })}
             </ul>
           )}
+          {!searching && <PhoneDrawingRows project={project} drawings={drawings} open={drawingsOpen} onOpenChange={onOpenDrawings} onSelect={onClose} />}
         </div>
       )}
     </li>
@@ -263,10 +273,14 @@ export function PhoneDrawer({
   const platformHeadingId = useId()
   const keyword = search.trim().toLowerCase()
   const searching = keyword.length > 0
-  const { pathname, here, reachable, projectList, expanded: persistedExpanded, toggleProject, projectAgents: projectAgentQueries, platform: platformAgentsQuery, platformAgents, activeRowRef, treeRef, reorder } = useLeftTree(projects, { searching, draggable: false })
+  const { pathname, here, reachable, projectList, expanded: persistedExpanded, toggleProject, openDrawings, showDrawings, projectAgents: projectAgentQueries, platform: platformAgentsQuery, platformAgents, activeRowRef, treeRef, reorder } = useLeftTree(projects, { searching, draggable: false })
+
+  const drawings = useDrawings()
 
   // Global Inbox pending counts & in-progress task counts across all projects.
   const pending = useInboxPending().data
+  // Known before an Agent's menu opens, so that its items do not move under the finger.
+  useTerminalAccess()
   const overviewCounts = pending && { questions: pending.questions.length, unread: pending.unread.length }
   const allTaskPending = pending && sumPending(pending.byTask)
   const pendingByAgent = useMemo(() => new Map((pending?.byAgent ?? []).map((row) => [row.agentId, row])), [pending])
@@ -438,6 +452,8 @@ export function PhoneDrawer({
                           agents={entry.agents}
                           agentsLoading={entry.loading}
                           agentsError={entry.error}
+                          drawings={drawings?.filter(({ projectId }) => projectId === entry.project.id) ?? []}
+                          drawingsOpen={openDrawings.includes(entry.project.id)}
                           searching={searching}
                           projectPending={pendingByProject.get(entry.project.id)}
                           pendingByAgent={pendingByAgent}
@@ -445,6 +461,7 @@ export function PhoneDrawer({
                           reachable={reachable}
                           activeRowRef={activeRowRef}
                           onToggle={toggleProject}
+                          onOpenDrawings={showDrawings}
                           onCreateAgent={(proj) => setCreatingAgent({ kind: 'project', project: proj })}
                           onClose={onClose}
                         />

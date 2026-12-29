@@ -561,9 +561,15 @@ function inOrder<T extends { id: string }>(items: readonly T[], ids: readonly st
 
 // Reorder projects: the list takes the new order at once and keeps the server's answer; when saving fails (another console changed the
 // list, the server cannot be reached) it goes back to how it was and is read again, so it shows the real order. The caller says why.
+// Moves made faster than the server answers are sent one after the other, and only the last answer touches the list: an earlier one knows
+// nothing of the later moves.
 export function useReorderProjects() {
   const client = useQueryClient()
+  const mutationKey = ['reorder-projects']
+  const isLast = () => client.isMutating({ mutationKey }) === 1
   return useMutation<{ projects: Schemas['Project'][] }, ApiError, string[], { previous?: { projects: Schemas['Project'][] } }>({
+    mutationKey,
+    scope: { id: 'reorder-projects' },
     mutationFn: (projectIds) => call(api.PUT('/projects/order', { body: { projectIds } })),
     onMutate: async (projectIds) => {
       await client.cancelQueries({ queryKey: keys.projects })
@@ -572,17 +578,24 @@ export function useReorderProjects() {
       return { previous }
     },
     onError: (_error, _ids, context) => {
+      if (!isLast()) return
       if (context?.previous) client.setQueryData(keys.projects, context.previous)
       void client.invalidateQueries({ queryKey: keys.projects })
     },
-    onSuccess: (data) => client.setQueryData(keys.projects, data),
+    onSuccess: (data) => {
+      if (isLast()) client.setQueryData(keys.projects, data)
+    },
   })
 }
 
 // Reorder the Agents of one project or of the platform, as useReorderProjects does.
 export function useReorderAgents() {
   const client = useQueryClient()
+  const mutationKey = ['reorder-agents']
+  const isLast = (scope: ScopeKey) => client.isMutating({ mutationKey, predicate: ({ state }) => (state.variables as { scope: ScopeKey }).scope === scope }) === 1
   return useMutation<Schemas['AgentList'], ApiError, { scope: ScopeKey; agentIds: string[] }, { previous?: Schemas['AgentList'] }>({
+    mutationKey,
+    scope: { id: 'reorder-agents' },
     mutationFn: ({ scope, agentIds }) =>
       scope === PLATFORM
         ? call(api.PUT('/platform/agents/order', { body: { agentIds } }))
@@ -594,10 +607,13 @@ export function useReorderAgents() {
       return { previous }
     },
     onError: (_error, { scope }, context) => {
+      if (!isLast(scope)) return
       if (context?.previous) client.setQueryData(keys.scopeAgents(scope), context.previous)
       void client.invalidateQueries({ queryKey: keys.scopeAgents(scope) })
     },
-    onSuccess: (data, { scope }) => client.setQueryData(keys.scopeAgents(scope), sleepProjections(client).list(data)),
+    onSuccess: (data, { scope }) => {
+      if (isLast(scope)) client.setQueryData(keys.scopeAgents(scope), sleepProjections(client).list(data))
+    },
   })
 }
 

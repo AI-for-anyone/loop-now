@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
@@ -8,7 +9,7 @@ import { AgentChatReply } from '@/features/chat/ChatBubble'
 import { initialOverviewState } from '@/features/overview/overview-state'
 import { RunStatusSection } from '@/features/overview/RunStatusSection'
 import { TaskRow } from '@/features/tasks/TasksPage'
-import { agentsUrl, defaultProject, makeActivity, makeAgent, makePermissionRequest, makeStatus, projectsUrl, toListItem } from '@/test/api'
+import { agentsUrl, defaultProject, makeActivity, makeAgent, makePermissionRequest, makeStatus, makeTaskStep, projectsUrl, toListItem } from '@/test/api'
 import { makeAgentOverview } from '@/test/overview'
 import { renderRoutes, renderWithQuery } from '@/test/render'
 import { server } from '@/test/server'
@@ -71,9 +72,9 @@ describe('the face above a reply', () => {
 describe('faces in a project', () => {
   const agent = makeAgent({ name: 'ann-dev' })
   const project = { ...defaultProject, managerAgentId: agent.id }
-  const setup = (path: string, activity: Partial<Schemas['AgentActivity']>) => {
+  const setup = (path: string, activity: Partial<Schemas['AgentActivity']>, taskSteps: Schemas['AgentTaskStep'][] = []) => {
     server.use(
-      http.get(agentsUrl, () => HttpResponse.json({ agents: [{ ...toListItem({ ...agent, isManager: true }), activity: makeActivity(activity) }] })),
+      http.get(agentsUrl, () => HttpResponse.json({ agents: [{ ...toListItem({ ...agent, isManager: true }), activity: makeActivity(activity), taskSteps }] })),
       http.get(projectsUrl, () => HttpResponse.json({ projects: [project] })),
       ...baseHandlers([agent]),
     )
@@ -90,5 +91,20 @@ describe('faces in a project', () => {
     setup(`/p/${project.name}/settings`, { state: 'done', unseen: true })
     const card = await screen.findByRole('region', { name: /Manager/ })
     await waitFor(() => expect(moods(card)).toEqual(['happy']))
+  })
+
+  it('rest while the Agent works or waits only in a task: on the start page, in the settings and in search', async () => {
+    const taskSteps = [makeTaskStep({ waiting: true })]
+    const start = setup(`/p/${project.name}`, {}, taskSteps)
+    const list = await within(await screen.findByRole('main')).findByRole('list', { name: 'Project Agents' })
+    await waitFor(() => expect(moods(list)).toEqual(['idle']))
+    start.unmount()
+
+    setup(`/p/${project.name}/settings`, {}, taskSteps)
+    const card = await screen.findByRole('region', { name: /Manager/ })
+    await waitFor(() => expect(moods(card)).toEqual(['idle']))
+    await userEvent.setup().keyboard('{Meta>}k{/Meta}')
+    const search = await screen.findByRole('dialog')
+    await waitFor(() => expect(moods(search)).toEqual(['idle']))
   })
 })

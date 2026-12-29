@@ -31,7 +31,7 @@ func managedAgent() map[string]any {
 
 func agentListItem() map[string]any {
 	return map[string]any{"id": agentUUID, "scope": "project", "projectId": projectUUID, "isManager": false, "address": agentAddress, "name": "dev", "model": modelRef, "runtime": "pi", "configVersion": 1, "busy": false,
-		"backgroundTaskCount": 0, "activity": map[string]any{"state": "none", "kind": nil, "at": nil, "text": nil, "runId": nil, "task": nil, "unseen": false},
+		"backgroundTaskCount": 0, "activity": map[string]any{"state": "none", "kind": nil, "at": nil, "text": nil, "runId": nil, "unseen": false}, "taskSteps": []any{},
 		"sessionState": "active", "sleep": nil, "sleepRevision": 0, "createdAt": now, "updatedAt": now}
 }
 

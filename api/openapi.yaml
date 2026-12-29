@@ -1990,7 +1990,9 @@ paths:
       summary: Open a terminal
       description: |
         Starts the login shell of the user the server runs as ($SHELL, else /bin/zsh on macOS and /bin/bash on Linux),
-        as a login shell in the home folder, on a pseudo-terminal of cols × rows (80 × 24 when omitted). Its
+        as a login shell on a pseudo-terminal of cols × rows (80 × 24 when omitted). It starts in the home folder, or
+        with agentId in the folder that Agent's CLI works in: the one the person picked (Agent.workingDirectory; 409
+        `working_folder_missing` when it is gone), else the Agent's own. Its
         environment is built from scratch (HOME, USER, LOGNAME, SHELL, a default PATH, TERM=xterm-256color,
         COLORTERM=truecolor, LANG from the person's locale or en_US.UTF-8); nothing of the server's own environment
         reaches it, and the login shell adds the rest from the person's profile. It runs in its own session and keeps
@@ -2011,6 +2013,7 @@ paths:
               schema: { $ref: "#/components/schemas/Terminal" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
@@ -12118,7 +12121,7 @@ components:
         project, otherwise no details), `session_missing`, `template_deleted`, `name_conflict`, `path_conflict`,
         `runtime_in_use` (details is RuntimeInUseDetails), `text_generation_unavailable`, `path_picker_unavailable`,
         `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`, `browser_not_connected`,
-        `terminal_limit`, `drawing_unreadable`.
+        `terminal_limit`, `drawing_unreadable`, `working_folder_missing`.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -12426,6 +12429,7 @@ components:
 - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403)
 - terminal_limit: the most terminals that may run at once (8) are running (409)
 - drawing_unreadable: the file of the drawing cannot be read as a drawing now (it is something else, or only half written); it was left as it is (409)
+- working_folder_missing: the folder the person picked for the Agent (Agent.workingDirectory) is not a folder on this computer any more (409)
 - internal_error: internal server error (500)
 ",
         "enum": [
@@ -12495,6 +12499,7 @@ components:
           "confirmation_required",
           "terminal_limit",
           "drawing_unreadable",
+          "working_folder_missing",
           "background_task_not_found",
           "background_task_ended",
           "permission_request_answered",
@@ -13320,7 +13325,7 @@ components:
 
     Terminal:
       type: object
-      required: [id, number, name, title, state, createdAt, lastUsedAt, openedBy, viewers, cols, rows, endedAt, endReason, exitCode]
+      required: [id, number, name, title, state, createdAt, lastUsedAt, openedBy, agentId, viewers, cols, rows, endedAt, endReason, exitCode]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -13343,6 +13348,10 @@ components:
         createdAt: { type: string, format: date-time }
         lastUsedAt: { type: string, format: date-time, description: "When someone last typed, attached or left" }
         openedBy: { $ref: "#/components/schemas/TerminalActor" }
+        agentId:
+          type: [string, "null"]
+          format: uuid
+          description: The Agent it was opened for, in whose folder its shell started; null for none. The Agent may be deleted by now
         viewers: { type: integer, minimum: 0, description: Connections attached now }
         cols: { type: integer, minimum: 1, maximum: 1000 }
         rows: { type: integer, minimum: 1, maximum: 1000 }
@@ -13371,6 +13380,7 @@ components:
       properties:
         cols: { type: integer, minimum: 1, maximum: 1000 }
         rows: { type: integer, minimum: 1, maximum: 1000 }
+        agentId: { type: string, format: uuid, description: "The Agent it is opened for: its shell starts in the folder that Agent's CLI works in; omitted, in the home folder" }
 
     TerminalPatch:
       type: object
@@ -13888,7 +13898,7 @@ components:
 
     AgentListItem:
       type: object
-      required: [sleep, sleepRevision, id, scope, projectId, isManager, name, address, model, runtime, configVersion, busy, backgroundTaskCount, activity, sessionState, createdAt, updatedAt]
+      required: [sleep, sleepRevision, id, scope, projectId, isManager, name, address, model, runtime, configVersion, busy, backgroundTaskCount, activity, taskSteps, sessionState, createdAt, updatedAt]
       additionalProperties: false
       properties:
         sleep:
@@ -13938,24 +13948,31 @@ components:
           minimum: 0
           description: How many background tasks run on the Agent's runtime process (see AgentStatus.backgroundTasks); the Agent can be idle while they run
         activity: { $ref: "#/components/schemas/AgentActivity" }
+        taskSteps:
+          description: |
+            The steps the Agent has in tasks now, one for each task, the lowest task number first: a step it works on, one
+            that sleeps, and one whose approval or question waits for the person. Only this tells of its work in tasks:
+            activity, busy, backgroundTaskCount and sleep are about its own conversation.
+            A plugin token without the scope tasks.read always reads an empty list here.
+          type: array
+          items: { $ref: "#/components/schemas/AgentTaskStep" }
         sessionState: { $ref: "#/components/schemas/SessionState" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 
     AgentActivity:
       description: |
-        What an Agent does now or did last, enough for one line in a list. It covers the Agent's conversation and the
-        steps it does in tasks, and is the first of these that is true:
-        - `waiting`: an approval or a question of the Agent is open and waits for the person; of several, the one asked
-          first;
-        - `busy`: its conversation works on a reply or on `/compact`; else a task's step does;
-        - `failed` or `done`: how the last reply of its conversation ended. `failed` is a reply that ended with an error
-          or was cut off by a server restart; every other end is `done`, also a reply the person stopped or a new
-          message interrupted. `/compact` and queued messages that never ran are no replies; how a task's step ended is
-          not shown here (see the task);
+        What an Agent does now or did last in its own conversation, enough for one line in a list. What it does in tasks
+        is not part of it (see AgentListItem.taskSteps). It is the first of these that is true:
+        - `waiting`: an approval or a question of the conversation is open and waits for the person; of several, the one
+          asked first;
+        - `busy`: it works on a reply or on `/compact`;
+        - `failed` or `done`: how the last reply ended. `failed` is a reply that ended with an error or was cut off by a
+          server restart; every other end is `done`, also a reply the person stopped or a new message interrupted.
+          `/compact` and queued messages that never ran are no replies;
         - `none`: it has no reply yet.
       type: object
-      required: [state, kind, at, text, runId, task, unseen]
+      required: [state, kind, at, text, runId, unseen]
       additionalProperties: false
       properties:
         state:
@@ -13983,28 +14000,24 @@ components:
           type: [string, "null"]
           maxLength: 160
         runId:
-          description: The run that asked, works or ended; for a task's step, the run of that step's turn. Null for none, and for a question that no run asked.
+          description: The run that asked, works or ended. Null for none, and for a question that no run asked.
           type: [string, "null"]
           format: uuid
-        task:
-          description: The task whose step this is about; null when it is about the conversation. A plugin token without the scope tasks.read always reads null here.
-          oneOf:
-            - $ref: "#/components/schemas/AgentActivityTask"
-            - type: "null"
         unseen:
           description: The last reply (state failed or done) ended after what the person has seen of the conversation (markAgentSeen). False in every other state.
           type: boolean
 
-    AgentActivityTask:
-      description: The task, and its step, that an Agent's activity is about
+    AgentTaskStep:
+      description: A step an Agent has in a task now
       type: object
-      required: [id, number, title, stepTitle]
+      required: [taskId, number, title, stepTitle, waiting]
       additionalProperties: false
       properties:
-        id: { type: string, format: uuid }
+        taskId: { type: string, format: uuid }
         number: { type: integer, minimum: 1, description: The task's number (TaskSummary.number) }
-        title: { type: string }
+        title: { type: string, description: The task's title }
         stepTitle: { type: string }
+        waiting: { type: boolean, description: An approval or a question of the step is open and waits for the person }
 
     AgentSeen:
       description: How far the person has seen an Agent's conversation (markAgentSeen)

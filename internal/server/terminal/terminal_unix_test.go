@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -105,7 +106,7 @@ func newEnv(t *testing.T, o terminal.Options) *env {
 
 func (e *env) create() terminal.Info {
 	e.t.Helper()
-	info, err := e.svc.Create(terminal.Computer(), 80, 24)
+	info, err := e.svc.Create(terminal.Computer(), terminal.Start{Cols: 80, Rows: 24})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -345,6 +346,29 @@ func TestTheShellGetsACleanEnvironment(t *testing.T) {
 	}
 }
 
+// TestAShellStartsInTheFolderItIsGiven: HOME stays the person's; the terminal names the Agent it was opened for.
+func TestAShellStartsInTheFolderItIsGiven(t *testing.T) {
+	home, agent := t.TempDir(), uuid.New()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t, terminal.Options{Home: home})
+	info, err := e.svc.Create(terminal.Computer(), terminal.Start{Dir: dir, AgentID: &agent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.AgentID == nil || *info.AgentID != agent || info.Cols != 80 || info.Rows != 24 {
+		t.Fatalf("new terminal: %+v", info)
+	}
+	c := e.attach(info.ID, "")
+	c.send("echo \"at=$(pwd -P) home=$HOME\"\n")
+	c.waitOutput(`at=` + regexp.QuoteMeta(dir) + ` home=` + regexp.QuoteMeta(home))
+	if plain := e.create(); plain.AgentID != nil {
+		t.Fatalf("a terminal of nobody: %+v", plain)
+	}
+}
+
 // TestReattachReplaysWhatScrolledBy: output while nobody is attached is there for the next console, then live
 // output follows.
 func TestReattachReplaysWhatScrolledBy(t *testing.T) {
@@ -542,13 +566,13 @@ func TestAtMostMaxRunning(t *testing.T) {
 	e := newEnv(t, terminal.Options{MaxRunning: 2})
 	a := e.create()
 	e.create()
-	if _, err := e.svc.Create(terminal.Computer(), 80, 24); !apperr.Is(err, apperr.CodeTerminalLimit) {
+	if _, err := e.svc.Create(terminal.Computer(), terminal.Start{Cols: 80, Rows: 24}); !apperr.Is(err, apperr.CodeTerminalLimit) {
 		t.Fatalf("a third: %v", err)
 	}
 	if err := e.svc.Close(context.Background(), a.ID, terminal.Computer()); err != nil {
 		t.Fatal(err)
 	}
-	if third, err := e.svc.Create(terminal.Computer(), 80, 24); err != nil || third.Number != 3 {
+	if third, err := e.svc.Create(terminal.Computer(), terminal.Start{Cols: 80, Rows: 24}); err != nil || third.Number != 3 {
 		t.Fatalf("after closing one: %+v %v", third, err)
 	}
 	list := e.svc.List()
@@ -649,7 +673,7 @@ func TestShutdownClosesWithGoingAway(t *testing.T) {
 	if code := c.waitClosed(); code != terminal.CloseGoingAway {
 		t.Fatalf("close code %d", code)
 	}
-	if _, err := e.svc.Create(terminal.Computer(), 80, 24); err == nil {
+	if _, err := e.svc.Create(terminal.Computer(), terminal.Start{Cols: 80, Rows: 24}); err == nil {
 		t.Fatal("no new terminal while stopping")
 	}
 	if kinds := strings.Join(e.eventKinds(), ","); kinds != "opened,attached" {

@@ -36,7 +36,7 @@ describe('macOS signing', () => {
   test('Without an identity the app is ad-hoc signed as before: no hardened runtime, no notarization', () => {
     const { mac, dmg, afterSign } = loadConfig({})
     assert.deepEqual([mac.identity, mac.hardenedRuntime, mac.notarize, dmg.sign, afterSign], ['-', false, false, undefined, undefined])
-    assert.deepEqual(mac.signIgnore, ['/Contents/Resources/server/loopctl-dist/', '/Contents/Resources/bin/'])
+    assert.deepEqual(mac.signIgnore, ['/Contents/Resources/server/loopctl-dist/', '/Contents/Resources/bin/', '\\.pak$'])
     assert.deepEqual(loadConfig({ LOOP_NOW_CODESIGN_IDENTITY: '-' }).mac.identity, '-')
   })
 
@@ -47,7 +47,7 @@ describe('macOS signing', () => {
     assert.deepEqual([mac.notarize, afterSign], [false, undefined])
     // The DMG is signed after it is built, by scripts/notarize.js.
     assert.equal(dmg.sign, undefined)
-    assert.deepEqual(mac.signIgnore, ['/Contents/Resources/server/loopctl-dist/', '/Contents/Resources/bin/'])
+    assert.deepEqual(mac.signIgnore, ['/Contents/Resources/server/loopctl-dist/', '/Contents/Resources/bin/', '\\.pak$'])
   })
 
   // Trial builds (release.yml's notarize input off) are signed exactly as a release is.
