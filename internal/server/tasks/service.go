@@ -120,6 +120,8 @@ type Service struct {
 	// InboxCancelled is called after a queued node message has been cancelled by a person and the transaction has
 	// committed (it appends an Inbox event); when nil, nothing is pushed.
 	InboxCancelled func(context.Context, store.InboxMessage)
+	// TaskUpdated is called after a task of this project changed; it must return at once. Nil calls nothing.
+	TaskUpdated func(projectID uuid.UUID)
 }
 
 func New(st *store.Store, cfg *agentconfig.Service, ex executor.Executor, o Options, log *slog.Logger) *Service {

@@ -38,6 +38,7 @@ import (
 	"loop-now/internal/server/permissions"
 	"loop-now/internal/server/pluginhost"
 	"loop-now/internal/server/plugins"
+	"loop-now/internal/server/progress"
 	"loop-now/internal/server/projectaccounts"
 	"loop-now/internal/server/relay"
 	"loop-now/internal/server/reqid"
@@ -110,6 +111,8 @@ type Server struct {
 	Browser *browser.Service
 	// Drawings keeps the projects' drawings; nil: no drawings.
 	Drawings *drawings.Service
+	// Progress keeps the projects' progress drawings; nil: there are none.
+	Progress *progress.Service
 	// DrawingActions runs the tools Agents draw with; nil: no Agent can draw.
 	DrawingActions *drawingactions.Service
 	// ConvImport finds conversations of the local CLIs and imports them as Agents; nil leaves the endpoints failing.

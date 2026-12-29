@@ -56,6 +56,9 @@ type Service struct {
 	// Created is called with each new message after its transaction committed (when its Inbox event is appended); it
 	// must return at once. Nil calls nothing.
 	Created func(m store.InboxMessage)
+	// TaskQuestionSettled is called after a question of a task's step was answered, closed or expired; it must return at
+	// once. Nil calls nothing.
+	TaskQuestionSettled func(taskID uuid.UUID)
 }
 
 // Party returns the party that corresponds to the principal.

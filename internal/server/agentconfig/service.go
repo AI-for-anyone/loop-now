@@ -53,6 +53,8 @@ type Service struct {
 	AgentRemoved func(id uuid.UUID)
 	// ProjectRemoved is called after a project is deleted, for what else shows its content; may be nil.
 	ProjectRemoved func(id uuid.UUID)
+	// ProjectRenamed is called after a project got another name; may be nil.
+	ProjectRenamed func(id uuid.UUID)
 	// LocalAccess returns what local mode hands to this Agent's Pi; when nil, local mode is not enabled.
 	LocalAccess func(context.Context, uuid.UUID) (LocalAccess, error)
 }

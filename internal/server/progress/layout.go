@@ -622,7 +622,7 @@ func (l *layout) shift(x float64) (dx float64, lost bool) {
 }
 
 // carry moves what others drew to its new place, and the arrows with what they are tied to.
-func (l *layout) carry() (bent, ends []string) {
+func (l *layout) carry() (bent []string) {
 	ways := map[string][2]float64{} // by the id of what an arrow is tied to
 	for _, t := range l.things {
 		for _, e := range t.members {
@@ -671,13 +671,8 @@ func (l *layout) carry() (bent, ends []string) {
 			l.p.move(label, (from[0]+to[0])/2, (from[1]+to[1])/2)
 		}
 		bent = append(bent, a.id)
-		for _, id := range []string{start, end} {
-			if l.p.alive(id) != nil && !slices.Contains(ends, id) {
-				ends = append(ends, id)
-			}
-		}
 	}
-	return bent, ends
+	return bent
 }
 
 func (l *layout) label(arrow *element) *element {

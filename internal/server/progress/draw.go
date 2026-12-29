@@ -62,7 +62,6 @@ var (
 type result struct {
 	left bool     // nothing of the platform is in the drawing any more: it is not the platform's
 	bent []string // arrows between things that went different ways, of which only the ends were moved
-	ends []string // what they are tied to
 }
 
 // draw makes of the drawing what the state and the facts say, and takes over what others did to it. restored: it went back
@@ -89,7 +88,7 @@ func (st *state) redraw(f facts, p *page) result {
 	l := newLayout(st, t, p)
 	l.arrange()
 	st.write(t, l, p)
-	bent, ends := l.carry()
+	bent := l.carry()
 	l.remember()
 	if at := p.now.UnixMilli(); st.At == 0 {
 		st.At = at
@@ -100,7 +99,7 @@ func (st *state) redraw(f facts, p *page) result {
 	}
 	st.forgetCards(f, p.now)
 	st.Said = st.said(f)
-	return result{bent: bent, ends: ends}
+	return result{bent: bent}
 }
 
 // fieldsKept are the fields the platform writes again: the others it writes only once.

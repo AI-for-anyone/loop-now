@@ -32,9 +32,9 @@ type Drawings interface {
 type Service struct {
 	Store    *store.Store
 	Drawings Drawings
-	// Route bends arrows anew whose ends were moved: it returns the elements it changed. all are the elements of the
-	// drawing, moved the ids of what the arrows are tied to. nil: they are only stretched.
-	Route func(ctx context.Context, all []json.RawMessage, moved []string) ([]json.RawMessage, error)
+	// Route bends these arrows anew, because what they are tied to went different ways: it returns the elements it
+	// changed. all are the elements of the drawing. nil: they are only stretched.
+	Route func(ctx context.Context, all []json.RawMessage, arrows []string) ([]json.RawMessage, error)
 	Log   *slog.Logger
 	Now   func() time.Time // time.Now when nil
 
@@ -365,7 +365,7 @@ func (b *board) route(ctx context.Context, p *page, r result) {
 	if len(r.bent) == 0 || b.s.Route == nil {
 		return
 	}
-	changed, err := b.s.Route(ctx, p.all(), r.ends)
+	changed, err := b.s.Route(ctx, p.all(), r.bent)
 	if err != nil {
 		b.s.log().Warn("could not bend the arrows of a progress drawing", "drawingId", b.d.ID, "err", err)
 		return
@@ -376,10 +376,13 @@ func (b *board) route(ctx context.Context, p *page, r result) {
 			continue
 		}
 		id, _ := f["id"].(string)
-		if !slices.Contains(r.bent, id) {
-			continue
+		arrow, _ := f["containerId"].(string)
+		switch {
+		case slices.Contains(r.bent, id):
+			p.set(id, values{"x": f["x"], "y": f["y"], "width": f["width"], "height": f["height"], "points": f["points"]})
+		case slices.Contains(r.bent, arrow): // the words on it
+			p.set(id, values{"x": f["x"], "y": f["y"]})
 		}
-		p.set(id, values{"x": f["x"], "y": f["y"], "width": f["width"], "height": f["height"], "points": f["points"]})
 	}
 }
 

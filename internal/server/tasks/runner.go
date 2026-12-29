@@ -75,6 +75,7 @@ func (s *Service) Start(ctx context.Context) error {
 	}
 	if s.Coord != nil {
 		s.Store.TaskCommitted = s.mirrorEvents
+		s.mirrorEvents() // from here on: what commits next is relayed
 	}
 	s.mu.Lock()
 	s.started = true
