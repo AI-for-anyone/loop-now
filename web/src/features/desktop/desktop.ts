@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, call, type Schemas } from '@/api/client'
@@ -197,7 +197,8 @@ export const hasInsetTitleBar = () => {
 // away. A shell older than onFullScreen never says so, and their place stays free.
 export function useWindowButtons(): boolean {
   const [fullScreen, setFullScreen] = useState(false)
-  useEffect(() => window.loopNowDesktop?.onFullScreen?.(setFullScreen), [])
+  // Before the first frame, so that nothing moves over when a page loads in full screen.
+  useLayoutEffect(() => window.loopNowDesktop?.onFullScreen?.(setFullScreen), [])
   return hasInsetTitleBar() && !fullScreen
 }
 

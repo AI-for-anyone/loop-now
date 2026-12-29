@@ -1,7 +1,9 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
+import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { useWindowButtons } from '@/features/desktop/desktop'
 import { t } from '@/i18n'
 import { apiUrl, defaultAgentsPath, errorBody, makeAgent } from '@/test/api'
 import { renderRoutes } from '@/test/render'
@@ -9,6 +11,7 @@ import { server } from '@/test/server'
 import { actAsPhone, baseHandlers, openPhoneDrawer, sidebar } from '@/test/shell'
 import { SIDEBAR_COLLAPSED_KEY } from './AppLayout'
 import { routes } from './routes'
+import { sideButtonLeft } from './side-button'
 
 // The button that folds the left side and opens it again: one button that stays where it is, while the page slides over the left side.
 const button = () => screen.getByRole('button', { name: /^(Collapse|Expand) navigation$/ })
@@ -142,6 +145,27 @@ describe('the button in the desktop app', () => {
     act(() => fullScreen(false))
     expect(button()).toHaveStyle({ left: '84px' })
     expect(brand()).toHaveStyle({ paddingLeft: '120px' })
+  })
+
+  it('a page that loads in full screen knows it before its first frame', async () => {
+    window.loopNowDesktop!.onFullScreen = (listener) => {
+      listener(true)
+      return () => {}
+    }
+    const Place = () => <p>{sideButtonLeft(useWindowButtons())}</p>
+    const host = document.createElement('div')
+    // As in the browser: outside of act, which would run every effect before anyone can look.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    env.IS_REACT_ACT_ENVIRONMENT = false
+    const root = createRoot(host)
+    try {
+      const first = new Promise<string | null>((resolve) => new MutationObserver(() => resolve(host.textContent)).observe(host, { childList: true, subtree: true }))
+      root.render(<Place />)
+      expect(await first).toBe('10')
+    } finally {
+      root.unmount()
+      env.IS_REACT_ACT_ENVIRONMENT = true
+    }
   })
 
   it('the bar beside it leaves room for both, in full screen for the button alone', async () => {

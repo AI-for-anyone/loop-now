@@ -6,6 +6,11 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 // How many of the page's listeners take the question before "Restart and Update"; the main process asks in the page only while some do.
 let questionListeners = 0
 
+// Whether the window is in full screen: asked for before the page is there, so that the page knows it before it shows anything.
+let fullScreen = false
+ipcRenderer.on('loop-now:full-screen', (_event: IpcRendererEvent, on: boolean) => (fullScreen = on))
+ipcRenderer.send('loop-now:full-screen')
+
 contextBridge.exposeInMainWorld('loopNowDesktop', {
   // The shell's platform: the page uses it to decide whether to leave a drag area at the top (only macOS hides the system title bar).
   platform: process.platform,
@@ -16,8 +21,8 @@ contextBridge.exposeInMainWorld('loopNowDesktop', {
   // window.ts).
   onFullScreen: (listener: (on: boolean) => void) => {
     const handler = (_event: IpcRendererEvent, on: boolean) => listener(on)
+    listener(fullScreen)
     ipcRenderer.on('loop-now:full-screen', handler)
-    ipcRenderer.send('loop-now:full-screen')
     return () => void ipcRenderer.removeListener('loop-now:full-screen', handler)
   },
   // Shows the system's own dialog for a folder or file and resolves to the full path, or null when cancelled (see pick-path.ts; the
