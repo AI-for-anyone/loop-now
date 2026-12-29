@@ -484,6 +484,7 @@ export function MessageList({
     const el = container.current
     if (!el) return
     pendingRestore.current = null
+    held.current = null
     if (!opened && el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
       if (hasNewer) return
       stickToBottom.current = true

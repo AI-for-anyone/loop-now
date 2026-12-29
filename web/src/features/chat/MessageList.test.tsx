@@ -400,6 +400,40 @@ describe('a long message of the person', () => {
     expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
   })
 
+  it("the width changed and nobody scrolled since: the browser's find still scrolls to a match in a folded message", () => {
+    clampScrollTop()
+    let width = 800
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width })
+    onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth') })
+    render(<List {...props} pages={pageOf([...turnOf(longText, '2026-10-12T08:00:00Z'), ...turnOf('Second', '2026-10-12T08:00:05Z')])} onLoadOlder={() => {}} />)
+    const log = screen.getByRole('log')
+    // The long message is above the top edge; what is read is in the turn after it.
+    const read = Array.from(log.querySelectorAll('[data-run-id]')).at(-1)!
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === log) return new DOMRect(0, 0, width, 500)
+      return new DOMRect(0, -log.scrollTop, width, this === read ? metrics.scrollHeight : 0)
+    })
+    onTestFinished(() => { rects.mockRestore() })
+    act(() => FakeResizeObserver.resize(log))
+    metrics.scrollHeight = 4000
+    act(() => FakeResizeObserver.resize(log.firstElementChild!))
+    log.scrollTop = 3000
+    fireEvent.scroll(log)
+    width = 400
+    act(() => FakeResizeObserver.resize(log))
+    fireEvent.scroll(log)
+    expect(log.scrollTop).toBe(3000)
+    // Find opens the message, which makes the conversation higher, and scrolls to the match.
+    act(() => {
+      document.querySelector('[data-fold-rest]')!.dispatchEvent(new Event('beforematch'))
+    })
+    metrics.scrollHeight = 9000
+    log.scrollTop = 1200
+    fireEvent.scroll(log)
+    act(() => FakeResizeObserver.resize(log.firstElementChild!))
+    expect(log.scrollTop).toBe(1200)
+  })
+
   it('stays open when new turns arrive, and the new long message is folded', () => {
     const first = turnOf(longText, '2026-10-12T08:00:00Z')
     const { rerender } = render(<List {...props} pages={pageOf(first)} onLoadOlder={() => {}} />)
