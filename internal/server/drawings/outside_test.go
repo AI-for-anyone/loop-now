@@ -271,9 +271,8 @@ func TestTheFolderIsALink(t *testing.T) {
 		t.Skip("no symlinks here")
 	}
 	e.wantNames("nothing")
-	if _, err := e.s.Create(ctx, e.project, Person(), Input{Name: "New"}); err == nil {
-		t.Error("a drawing was made elsewhere")
-	}
+	_, err := e.s.Create(ctx, e.project, Person(), Input{Name: "New"})
+	wantCode(t, "a new drawing", err, apperr.CodePathConflict)
 	onlyFiles(t, elsewhere, "Plan.excalidraw")
 }
 

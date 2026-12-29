@@ -296,3 +296,28 @@ func TestDrawingIsNotAudited(t *testing.T) {
 		t.Errorf("audited: %s", got)
 	}
 }
+
+// Each stream has watched what it is about, without the other: a drawing its file, the list the folders.
+func TestADrawingStreamAlone(t *testing.T) {
+	e := newEnv(t)
+	d := decode[drawings.Drawing](t, e.expect(201, "POST", "/projects/"+e.dc.Project.ID.String()+"/drawings", map[string]any{"name": "Plan"}))
+	dir := filepath.Join(folders.ContextFolder(e.api.Drawings.ContextDir, &e.dc.Project.ID), "drawings")
+	write := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(`{"elements":[{"id":"1","type":"text","version":1}]}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := "drawing:" + d.ID.String()
+	read, stop := openMux(t, e, "", own)
+	until(t, read, own, drawings.EventSnapshot)
+	write("Plan.excalidraw")
+	until(t, read, own, drawings.EventContentChanged)
+	stop()
+
+	read, stop = openMux(t, e, "", "drawings")
+	defer stop()
+	until(t, read, "drawings", drawings.EventSnapshot)
+	write("New.excalidraw")
+	until(t, read, "drawings", drawings.EventCreated)
+}
