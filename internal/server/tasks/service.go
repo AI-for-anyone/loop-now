@@ -253,7 +253,7 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in taskmodel.Cre
 			if e != nil {
 				return taskmodel.Record{}, nil, e
 			}
-			level, e := s.Config.Models.Snapshot().ResolveThinking(capture.Agent.ModelProvider, capture.Agent.ModelID, capture.Agent.ThinkingLevel)
+			level, e := s.Config.Models.Snapshot().RunThinking(capture.Agent.ModelProvider, capture.Agent.ModelID, capture.Agent.ThinkingLevel)
 			if e != nil {
 				return taskmodel.Record{}, nil, apperr.Invalid("thinkingLevel", e.Error())
 			}

@@ -1,6 +1,5 @@
 // Package modelcatalog is the model catalog: the models each runtime's CLI on this computer offers, with their
-// thinking levels and image input. Claude Code's are fixed; Pi, Codex, Grok and Antigravity list theirs for their own
-// logins (see Registry.SetLocalProviders).
+// thinking levels and image input, as the CLIs list them for their own logins (see Registry.SetLocalProviders).
 package modelcatalog
 
 import (
@@ -25,6 +24,19 @@ type Model struct {
 	// DefaultServiceTier is the one a message runs at when the Agent has none chosen, set together with them.
 	ServiceTiers       []ServiceTier `json:"serviceTiers,omitempty"`
 	DefaultServiceTier string        `json:"defaultServiceTier,omitempty"`
+	// FollowsLatest is set for a name that moves on to its family's newest version by itself (Claude Code's opus).
+	FollowsLatest *FollowsLatest `json:"followsLatest,omitempty"`
+}
+
+// FollowsLatest says of a name which version it stands for now; Now is nil when the CLI does not say.
+type FollowsLatest struct {
+	Now *ModelVersion `json:"now"`
+}
+
+// ModelVersion is one version of a model, by its own id and name.
+type ModelVersion struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // StandardServiceTier is the speed every model has; the others are the ones its ServiceTiers list.
@@ -125,6 +137,31 @@ func (c *Catalog) ResolveThinking(provider, modelID string, selected *string) (s
 		}
 	}
 	return "", &NotListedError{Provider: provider, ModelID: modelID}
+}
+
+// RunThinking is the thinking level a message runs at with the level saved for its Agent (nil: none). It is
+// ResolveThinking, except that a name that follows the newest version never fails for its level: it can come to stand for
+// a version without the saved one, and then runs at the closest lower level that version has, else at its default.
+func (c *Catalog) RunThinking(provider, modelID string, saved *string) (string, error) {
+	level, err := c.ResolveThinking(provider, modelID, saved)
+	if err == nil || saved == nil {
+		return level, err
+	}
+	p, ok := c.Provider(provider)
+	if !ok {
+		return "", err
+	}
+	i := slices.IndexFunc(p.Models, func(m Model) bool { return m.ID == modelID && m.FollowsLatest != nil })
+	if i < 0 {
+		return "", err
+	}
+	m := p.Models[i]
+	for at := slices.Index(thinkingLevels, *saved); at > 0; at-- { // 0 is off: no level was chosen
+		if slices.Contains(m.ThinkingLevels, thinkingLevels[at]) {
+			return thinkingLevels[at], nil
+		}
+	}
+	return m.DefaultThinkingLevel, nil
 }
 
 // CheckServiceTier checks that the model can run at the speed tier: Standard, or one of its ServiceTiers. A model the

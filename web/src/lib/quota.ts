@@ -79,6 +79,33 @@ export function groupQuotaScopes(windows: readonly RuntimeQuotaWindow[]): QuotaS
   return order.map((scope) => byScope.get(scope ?? '__all__')!)
 }
 
+export interface QuotaFold {
+  // The one figure a CLI always shows.
+  head: RuntimeQuotaWindow
+  // Everything else it says, by scope: the head's own first, then in the CLI's order. The head's scope is there without windows when only its detail is left to say.
+  folded: Array<{ scope: string | null; detail: string | null; windows: RuntimeQuotaWindow[] }>
+}
+
+const HEAD_PERIODS = ['week', 'month', 'other', 'five_hours'] as const
+
+// What a CLI shows at first, and what is folded below it. The head is the week; without one the month, another period, then the five hours.
+// Within a period the limit that covers everything comes first, else the first one the CLI gives.
+export function foldQuota(windows: readonly RuntimeQuotaWindow[]): QuotaFold | null {
+  const period = HEAD_PERIODS.find((p) => windows.some((w) => w.period === p))
+  const candidates = windows.filter((w) => w.period === period)
+  const head = candidates.find((w) => w.scope === null) ?? candidates[0]
+  if (!head) return null
+  const folded = groupQuotaScopes(windows)
+    .map((row) => ({
+      scope: row.scope,
+      detail: row.detail,
+      windows: [row.week, row.month, ...row.other, row.fiveHours].filter((w) => w !== null && w !== head) as RuntimeQuotaWindow[],
+    }))
+    .filter((row) => row.windows.length > 0 || row.detail)
+    .sort((a, b) => Number(b.scope === head.scope) - Number(a.scope === head.scope))
+  return { head, folded }
+}
+
 // Installed CLIs only: a CLI that is not installed (not_found) is left out.
 export function visibleQuotas(quotas: readonly RuntimeQuota[] | undefined): RuntimeQuota[] {
   if (!quotas) return []

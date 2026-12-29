@@ -9,7 +9,7 @@ import type { Schemas } from '@/api/client'
 import type { PendingCounts } from '@/api/console-inbox'
 import { RowName, RowStatus } from '@/app/left-side/SideRow'
 import { sideRowClass, statusLabel, treeItemClass } from '@/app/left-side/side-row'
-import type { RowState } from '@/app/left-side/row-state'
+import { taskLines, type RowState } from '@/app/left-side/row-state'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
 import type { PanelPageKind } from '@/features/file-panel/panel-context'
 import { panelPageIcon, panelPageName, useOfferedPages } from '@/features/file-panel/panel-pages'
@@ -177,10 +177,10 @@ function RowMenu({
 }
 
 // An Agent on the left side of a computer: its face, its name, and at the right one status, or its CLI's mark while there is nothing to
-// say. The status in words, and what it does now or did last, are in the tooltip and in the row's name for screen readers. The face has its
-// color only while the Agent works, together with the spinner at the right; which Agent is shown is told by the row's ground alone. The ⋯
-// button takes the place of the status while the pointer is on the row, or the focus by keyboard. The li is a row of a reorderable list
-// (data-reorder-item, see app/sidebar-drag.ts).
+// say. All of it is about the Agent's own conversation. The status in words, what it does now or did last, and the tasks it works in are in
+// the tooltip and in the row's name for screen readers. The face has its color only while the Agent works on a reply, together with the
+// spinner at the right; which Agent is shown is told by the row's ground alone. The ⋯ button takes the place of the status while the pointer
+// is on the row, or the focus by keyboard. The li is a row of a reorderable list (data-reorder-item, see app/sidebar-drag.ts).
 export function AgentRow({
   agent,
   scope,
@@ -213,7 +213,7 @@ export function AgentRow({
   const [menuOpen, setMenuOpen] = useState(false)
   const runtime = useRuntimeLookup().get(agent.runtime)
   const status = statusLabel(state, now, agent.backgroundTaskCount)
-  const words = [agent.name, agent.isManager && t.agents.manager, status, state.line, runtime?.name].filter(Boolean)
+  const words = [agent.name, agent.isManager && t.agents.manager, status, state.line, ...taskLines(agent), runtime?.name].filter(Boolean)
   return (
     <li data-reorder-item className={cn('group/agent', treeItemClass(last), dragging && 'opacity-40')}>
       <Link

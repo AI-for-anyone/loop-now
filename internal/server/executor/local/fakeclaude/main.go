@@ -87,6 +87,16 @@
 // the model's default). FAKECLAUDE_REFUSE_SWITCH=1 refuses both (subtype error, as claude does for an unknown model).
 // Every other control request is answered with success.
 //
+// A .fakeclaude-models.json under HOME ({"models": [...], "sizes": {...}, "retired": {...}, "silent": ...}) makes it a
+// claude that lists its models: the answer to initialize has models as given, with the version it plays
+// (claude_code_version) and account (tokenSource none when logged out, as claude 2.1.356 says it, whose list then has the
+// newest models only). apply_flag_settings with settings.model chooses the model get_context_usage tells the size of
+// (rawMaxTokens: as sizes says, 1000000 for any other). get_settings tells the model that is really used
+// (applied.model): a retired one is replaced by the one retired names, without a word, and so does set_model. "silent":
+// "sizes" leaves get_context_usage unanswered; "initialize" leaves initialize unanswered. Without the file it is a
+// claude too old to list models. FAKECLAUDE_CONTROL_LOG gets a line per control request (<pid> <subtype> <model>) and one
+// at the end (<pid> exit).
+//
 // With --output-format json (print mode, one message read whole from stdin, one result printed) the first "fake:"
 // word anywhere in the message decides: fake:args, fake:env and fake:stdin (the message as read) reply as above;
 // fake:error <msg> ends with an error result and exit code 1; fake:slow waits until it is killed; fake:empty replies
@@ -487,9 +497,60 @@ type inbound struct {
 	} `json:"message"`
 }
 
+// listing is .fakeclaude-models.json under HOME.
+var listing struct {
+	Models  []map[string]any
+	Sizes   map[string]int
+	Retired map[string]string
+	Silent  string
+}
+
+func readListing() {
+	home, _ := os.UserHomeDir()
+	if b, err := os.ReadFile(filepath.Join(home, ".fakeclaude-models.json")); err == nil {
+		if err := json.Unmarshal(b, &listing); err != nil {
+			fmt.Fprintln(os.Stderr, "fakeclaude: "+err.Error())
+			os.Exit(1)
+		}
+	}
+}
+
+// fullModel is the model claude runs when asked for name: a version's own id stays (unless it is retired), a short name
+// becomes claude-<name>-fake.
+func fullModel(name string) string {
+	if v, ok := listing.Retired[name]; ok {
+		return v
+	}
+	if strings.HasPrefix(name, "claude-") {
+		return name
+	}
+	return "claude-" + name + "-fake"
+}
+
+// account is how initialize tells the login: its kind only.
+func account() map[string]any {
+	home, _ := os.UserHomeDir()
+	if _, err := os.Stat(filepath.Join(home, ".fakeclaude-logged-out")); err == nil {
+		return map[string]any{"tokenSource": "none", "apiProvider": "firstParty"}
+	}
+	return map[string]any{"email": "private@example.com", "subscriptionType": "Claude Max", "apiProvider": "firstParty"}
+}
+
+func logControl(subtype, model string) {
+	if f := os.Getenv("FAKECLAUDE_CONTROL_LOG"); f != "" {
+		if fh, err := os.OpenFile(f, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			fmt.Fprintln(fh, strings.TrimSpace(fmt.Sprint(os.Getpid(), " ", subtype, " ", model)))
+			fh.Close()
+		}
+	}
+}
+
 func run(args []string) {
 	f := parse(args)
-	model := "claude-" + f.model + "-fake"
+	readListing()
+	defer logControl("exit", "")
+	model := fullModel(f.model)
+	sized := model // the model get_context_usage tells the size of
 	sess := openSession(f)
 	lines := make(chan inbound)
 	go func() {
@@ -502,8 +563,15 @@ func run(args []string) {
 			}
 			// claude answers initialize at once, also while a turn runs (measured on 2.1.333).
 			if in.Type == "control_request" && in.Request.Subtype == "initialize" {
-				emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID,
-					"response": map[string]any{"commands": fakeCommands(f)}}})
+				logControl("initialize", "")
+				if listing.Silent == "initialize" {
+					continue
+				}
+				answer := map[string]any{"commands": fakeCommands(f)}
+				if listing.Models != nil {
+					answer["models"], answer["claude_code_version"], answer["account"] = listing.Models, version(), account()
+				}
+				emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID, "response": answer}})
 				continue
 			}
 			lines <- in
@@ -535,13 +603,31 @@ func run(args []string) {
 					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": in.RequestID,
 						"error": "Model '" + in.Request.Model + "' not found", "error_code": "not_found", "model": model}})
 				case sub == "set_model":
-					model = "claude-" + in.Request.Model + "-fake"
+					model = fullModel(in.Request.Model)
 					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID, "response": map[string]any{"model": model}}})
 				case sub == "apply_flag_settings":
 					if v, ok := in.Request.Settings["effortLevel"]; ok {
 						f.effort, _ = v.(string)
 					}
+					if v, ok := in.Request.Settings["model"].(string); ok {
+						sized = v
+					}
 					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID}})
+				case sub == "get_context_usage":
+					logControl(sub, sized)
+					if listing.Silent == "sizes" {
+						break
+					}
+					size, ok := listing.Sizes[sized]
+					if !ok {
+						size = 1000000
+					}
+					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID,
+						"response": map[string]any{"model": sized, "rawMaxTokens": size, "maxTokens": size, "totalTokens": 120}}})
+				case sub == "get_settings":
+					logControl(sub, "")
+					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID,
+						"response": map[string]any{"applied": map[string]any{"model": model, "effort": f.effort}}}})
 				case sub == "stop_task" && stopSilent(in.Request.TaskID):
 					// No answer, and the task goes on.
 				case sub == "stop_task":

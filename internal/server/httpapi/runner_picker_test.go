@@ -20,7 +20,7 @@ func TestModelProvidersList(t *testing.T) {
 	catalog := modelcatalog.New([]modelcatalog.Provider{
 		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X", Input: []string{"text"}}}},
 		{ID: "openai", Name: "OpenAI", Models: []modelcatalog.Model{{ID: "gpt-x", Name: "GPT X", Input: []string{"text"}}, {ID: "gpt-y", Name: "GPT Y", Input: []string{"text"}}}},
-		modelcatalog.ClaudeCodeProvider(),
+		modelcatalog.ClaudeCodeProvider(nil),
 	})
 	e.api.Models, e.api.Config.Models = catalog, catalog
 	plain := e.expect(200, "GET", "/model-providers", nil)

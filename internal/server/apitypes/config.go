@@ -148,6 +148,19 @@ type Model struct {
 	// ServiceTiers and DefaultServiceTier are given together, for a model with faster speeds than Standard.
 	ServiceTiers       []ModelServiceTier `json:"serviceTiers,omitempty"`
 	DefaultServiceTier string             `json:"defaultServiceTier,omitempty"`
+	// FollowsLatest is set for a name that moves on to its family's newest version by itself.
+	FollowsLatest *ModelFollowsLatest `json:"followsLatest,omitempty"`
+}
+
+// ModelFollowsLatest mirrors Model.followsLatest: Now is the version the name stands for, nil when the CLI does not say.
+type ModelFollowsLatest struct {
+	Now *ModelVersion `json:"now"`
+}
+
+// ModelVersion mirrors the ModelVersion schema.
+type ModelVersion struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // ModelServiceTier mirrors the ModelServiceTier schema.
@@ -197,9 +210,11 @@ type AgentListItem struct {
 	// BackgroundTaskCount is how many background tasks run on the Agent's runtime process.
 	BackgroundTaskCount int           `json:"backgroundTaskCount"`
 	Activity            AgentActivity `json:"activity"`
-	SessionState        string        `json:"sessionState"`
-	CreatedAt           time.Time     `json:"createdAt"`
-	UpdatedAt           time.Time     `json:"updatedAt"`
+	// TaskSteps are the steps the Agent has in tasks now; the fields above are about its own conversation.
+	TaskSteps    []AgentTaskStep `json:"taskSteps"`
+	SessionState string          `json:"sessionState"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	UpdatedAt    time.Time       `json:"updatedAt"`
 }
 
 // States of an Agent's activity (AgentActivity.state).
@@ -219,32 +234,28 @@ const (
 	ActivityTool     = agentactivity.KindTool
 )
 
-// AgentActivity mirrors the AgentActivity schema: what an Agent does now or did last.
+// AgentActivity mirrors the AgentActivity schema: what an Agent does now or did last in its own conversation.
 type AgentActivity struct {
-	State  string             `json:"state"`
-	Kind   *string            `json:"kind"`
-	At     *time.Time         `json:"at"`
-	Text   *string            `json:"text"`
-	RunID  *uuid.UUID         `json:"runId"`
-	Task   *AgentActivityTask `json:"task"`
-	Unseen bool               `json:"unseen"`
+	State  string     `json:"state"`
+	Kind   *string    `json:"kind"`
+	At     *time.Time `json:"at"`
+	Text   *string    `json:"text"`
+	RunID  *uuid.UUID `json:"runId"`
+	Unseen bool       `json:"unseen"`
 }
 
-// AgentActivityTask mirrors the AgentActivityTask schema.
-type AgentActivityTask struct {
-	ID        uuid.UUID `json:"id"`
+// AgentTaskStep mirrors the AgentTaskStep schema.
+type AgentTaskStep struct {
+	TaskID    uuid.UUID `json:"taskId"`
 	Number    int64     `json:"number"`
 	Title     string    `json:"title"`
 	StepTitle string    `json:"stepTitle"`
+	Waiting   bool      `json:"waiting"`
 }
 
 // FromAgentActivity converts an Agent's activity.
 func FromAgentActivity(a agentactivity.Activity) AgentActivity {
-	out := AgentActivity{State: a.State, Kind: nonEmpty(a.Kind), At: a.At, Text: nonEmpty(a.Text), RunID: a.RunID, Unseen: a.Unseen}
-	if a.Task != nil {
-		out.Task = &AgentActivityTask{ID: a.Task.ID, Number: a.Task.Number, Title: a.Task.Title, StepTitle: a.Task.StepTitle}
-	}
-	return out
+	return AgentActivity{State: a.State, Kind: nonEmpty(a.Kind), At: a.At, Text: nonEmpty(a.Text), RunID: a.RunID, Unseen: a.Unseen}
 }
 
 // AgentSeen mirrors the AgentSeen schema (markAgentSeen).
@@ -377,11 +388,15 @@ func AgentAddress(a store.Agent) *string {
 	return nil
 }
 
-// FromAgentListItem converts a list item with what the Agent does now or did last.
-func FromAgentListItem(a store.AgentListItem, activity agentactivity.Activity) AgentListItem {
+// FromAgentListItem converts a list item with what the Agent does now or did last, and its steps in tasks.
+func FromAgentListItem(a store.AgentListItem, activity agentactivity.Activity, steps []agentactivity.TaskStep) AgentListItem {
+	taskSteps := make([]AgentTaskStep, len(steps))
+	for i, s := range steps {
+		taskSteps[i] = AgentTaskStep(s)
+	}
 	return AgentListItem{Sleep: a.Sleep, SleepRevision: a.SleepRevision, ID: a.ID, Scope: ScopeOf(a.ProjectID), ProjectID: a.ProjectID, IsManager: a.IsManager,
 		Name: a.Name, Address: AgentAddress(a.Agent), Model: ModelRef{a.ModelProvider, a.ModelID}, Runtime: agentruntime.ForProvider(a.ModelProvider).ID, ConfigVersion: a.ConfigVersion, ThinkingLevel: a.ThinkingLevel, ServiceTier: a.ServiceTier,
-		Busy: a.Busy, BackgroundTaskCount: a.BackgroundTasks, Activity: FromAgentActivity(activity), SessionState: a.SessionState, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
+		Busy: a.Busy, BackgroundTaskCount: a.BackgroundTasks, Activity: FromAgentActivity(activity), TaskSteps: taskSteps, SessionState: a.SessionState, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
 }
 
 // FromAgentDetail converts Agent details.
