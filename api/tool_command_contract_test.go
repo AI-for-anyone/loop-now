@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/google/uuid"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/contracttest"
 )
@@ -39,6 +40,17 @@ func TestTimelineToolCommandContract(t *testing.T) {
 				bad["target"] = target
 				if err := schema.VisitJSON(bad, openapi3.EnableJSONSchema2020()); err == nil {
 					t.Fatal("invalid target accepted")
+				}
+			}
+			drawing, count := uuid.New(), 8
+			for _, did := range []apitypes.ToolDrawing{
+				{Tool: "add_elements", DrawingID: &drawing, Name: ptrCommand("Login"), Count: &count},
+				{Tool: "get_image", DrawingID: &drawing, Name: ptrCommand("Login")},
+				{Tool: "list_drawings"},
+			} {
+				drew := apitypes.TimelineToolEntry{TimelineBase: entry.TimelineBase, ToolCallID: "drawing-call", ToolName: "mcp__loop-now-drawings__" + did.Tool, State: "succeeded", Drawing: &did}
+				if err := schema.VisitJSON(jsonValue(t, drew), openapi3.EnableJSONSchema2020()); err != nil {
+					t.Fatal(err)
 				}
 			}
 		})

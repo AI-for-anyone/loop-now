@@ -12,7 +12,7 @@ script="$here/changed-parts.sh"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 failures=0
-all='server importer web plugins mobile extension site'
+all='server importer web plugins drawing mobile extension site'
 
 fail() {
 	echo "FAIL: $*" >&2
@@ -65,6 +65,7 @@ paths "mobile app" "mobile" mobile/src/screens/AppShell.tsx mobile/package.json 
 paths "console (the website builds its demo from it)" "web site" web/src/main.tsx web/package-lock.json web/README.md
 paths "desktop (checked by the console's check:text)" "web" desktop/src/main.ts desktop/package.json
 paths "plugins (also checked by the console's check:text)" "web plugins" plugins/host/src/main.ts plugins/official/x/README.md plugins/SPEC.md
+paths "drawing program (also checked by the console's check:text)" "web drawing" drawing-helper/src/main.ts drawing-helper/package-lock.json drawing-helper/test/drawings/flow.excalidraw drawing-helper/test/editor/flow.png
 paths "Chrome extension (also checked by the console's check:text)" "web extension" extension/src/background.ts extension/package.json extension/static/manifest.json extension/README.md
 paths "website Worker" "site" site/src/index.ts site/wrangler.jsonc site/package-lock.json site/test/router.test.ts
 paths "docs site (the website's pages)" "site" docs/index.md docs/guide/start.md docs/zh/guide/start.md docs/package.json docs/.vitepress/config.ts docs/public/home/og-en.png docs/install.md
@@ -75,12 +76,15 @@ paths "Go code" "server importer" internal/server/app/app.go cmd/loopctl/main.go
 paths "Go module files" "server importer" go.mod
 paths "Go module sums" "server importer" go.sum
 paths "non-Go files inside internal" "server importer" internal/loopctl/guide/skill.md.tmpl internal/server/store/schema/migrations/0001_init.sql internal/loopctl/output/testdata/list.md
+paths "the server's side of the drawing program (tested with the real one)" "server importer drawing" internal/server/drawinghelper/process.go
+paths "the Agents' drawing tools (tested with the real one)" "server importer drawing" internal/server/drawingactions/change.go
 paths "importer" "server importer" internal/server/pgimport/pgschema/migrations/0001.sql
 paths "auth helper" "server importer" auth-helper/google_auth.py
 paths "English check" "server importer" scripts/check-english/main.go
 paths "Go file in another folder" "server importer" scripts/lark-user-variant/launcher/main.go
 paths "Go file in desktop" "server importer web" desktop/test/fakeserver/main.go
 paths "Go file in plugins" "server importer web plugins" plugins/tools/gen.go
+paths "Go file in the drawing program" "server importer web drawing" drawing-helper/tools/gen.go
 paths "Go file in mobile" "server importer mobile" mobile/tools/gen.go
 paths "Go file in extension" "server importer web extension" extension/tools/gen.go
 paths "Go file in docs" "server importer site" docs/example/main.go

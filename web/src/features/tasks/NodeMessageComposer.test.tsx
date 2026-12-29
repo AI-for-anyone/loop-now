@@ -9,6 +9,7 @@ import { makeTaskDetail, nodeId, taskId } from '@/test/tasks'
 import { t } from '@/i18n'
 import { taskInboxReceipt } from '@/test/task-inbox'
 import { server } from '@/test/server'
+import { WithDrawing } from '@/test/shown-drawing'
 import { renderWithQuery } from '@/test/render'
 import type { NodeDraft } from './NodeRecordPanel'
 import { NodeMessageComposer } from './NodeMessageComposer'
@@ -35,6 +36,16 @@ it('queues by default, strictly bound to the original four targets, and shows on
   expect(bodies).toHaveLength(1); expect(bodies[0]).toMatchObject({ expectedAgentId: node.agentId, expectedRuntimeId: node.runtimeId, text: 'plain message to the original node', whenBusy: 'queue' })
   expect(bodies[0].actionId).toMatch(/^[\da-f-]{36}$/)
   expect(screen.getByRole('textbox')).toHaveValue('')
+})
+it('tells which drawing is shown beside the conversation, and nothing when there is none', async () => {
+  const bodies: Schemas['TaskNodeInboxInput'][] = []
+  server.use(http.post(endpoint, async ({ request }) => { const body = await request.json() as Schemas['TaskNodeInboxInput']; bodies.push(body); return HttpResponse.json(receipt(body), { status: 201 }) }))
+  const { unmount } = renderWithQuery(<WithDrawing drawingId="drawing-1"><Harness /></WithDrawing>)
+  await userEvent.type(screen.getByRole('textbox'), 'move this box'); await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(bodies).toHaveLength(1)); expect(bodies[0].shownDrawingId).toBe('drawing-1')
+  unmount(); renderWithQuery(<Harness />)
+  await userEvent.type(screen.getByRole('textbox'), 'without one'); await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(bodies).toHaveLength(2)); expect(bodies[1]).not.toHaveProperty('shownDrawingId')
 })
 it('no longer offers a when-busy choice and always queues; IME Enter, Shift+Enter and empty messages do not submit', async () => {
   const bodies: Schemas['TaskNodeInboxInput'][] = []

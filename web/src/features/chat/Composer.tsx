@@ -9,6 +9,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ApiError, type Schemas } from '@/api/client'
 import { downloadAgentSession } from '@/api/session-export'
 import { agentCommandsQuery, isCommandResult, upsertMessage, useAgentCommands, useSendMessage } from '@/api/queries'
+import { useShownDrawing } from '@/features/drawings/use-shown-drawing'
 import { t } from '@/i18n'
 import { ImagePicker } from '@/features/images/ImagePicker'
 import { imageProblem, type ImageDraft, type ImageLimits, type ImageUploads } from '@/features/images/image-drafts'
@@ -127,6 +128,7 @@ const inputClass =
 
 export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, fast, queue, status, connection, stop, reply, runner, background, contextMeter, ask, notice, stopAlso = 0, phone }: ComposerProps) {
   const client = useQueryClient()
+  const shownDrawingId = useShownDrawing()
   const send = useSendMessage(agentId)
   const [draftState, setDraftState] = useState(() => {
     const initial = getChatDraft(agentId)
@@ -313,7 +315,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
     busyRequest.current = true; setSubmitting(true)
     try {
       const refs = await uploadMessageImages({ kind: 'agent', agentId: sentAgentId }, sentImages, setUploads)
-      const input = { text: sent, ...(refs.length ? { imageIds: refs.map(ref => ref.id) } : {}) }
+      const input = { text: sent, ...(refs.length ? { imageIds: refs.map(ref => ref.id) } : {}), ...(shownDrawingId ? { shownDrawingId } : {}) }
       const result = platform
         ? await send.mutateAsync(input)
         : await send.mutateAsync(busy ? { ...input, whenBusy } : input).catch((error: unknown) => {

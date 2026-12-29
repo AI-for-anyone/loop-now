@@ -53,6 +53,9 @@ type acpFlavor struct {
 	killOnStop bool
 	// emptyLoadIsMissing: loading a session the agent does not have succeeds without history; otherwise it fails.
 	emptyLoadIsMissing bool
+	// bareServers: the agent starts a session's MCP servers without its own environment, so the session gives them the
+	// Agent's identity (see acpToolServers).
+	bareServers bool
 	// command is set for a local ACP command a person added: its executable is command.Command (a name on the login
 	// shell's PATH or an absolute path), its environment adds command.Env, and it has no version to check.
 	command *agentruntime.LocalCommand
@@ -118,18 +121,18 @@ func localCommandFlavor(rt agentruntime.Runtime) acpFlavor {
 }
 
 // grokFlavor: `grok agent --always-approve --model M --reasoning-effort E --plugin-dir D stdio`. Grok's cancel is not
-// relied on: a stop ends the process. A change of model or effort is made in the live session.
-var grokFlavor = acpFlavor{runtime: agentruntime.Grok, binary: "grok", login: "grok login", pluginSkills: true, killOnStop: true, liveModel: acpConfigOptions,
+// relied on: a stop ends the process. A change of model or effort is made in the live session. An MCP server has only
+// HOME, PATH, SHELL and USER of Grok's environment and what the session gives it, which Grok writes into none of its
+// files (measured on 2.0.25: new and loaded sessions, a server that does not start, a Grok that is killed).
+var grokFlavor = acpFlavor{runtime: agentruntime.Grok, binary: "grok", login: "grok login", pluginSkills: true, killOnStop: true, bareServers: true, liveModel: acpConfigOptions,
 	args: func(snap agentconfig.Snapshot, d agentDirs) []string {
 		// Outside Full access Grok's own --permission-mode (before agent) decides what it asks about; without it Grok
 		// uses the mode the person configured (measured on 1.0.92).
 		var args []string
 		if mode := permissionMode(snap); mode == executor.ModeFull {
 			args = []string{"agent", "--always-approve"}
-		} else if chromeAccess(snap) {
-			args = []string{"--allow", grokBrowserAllow, "--permission-mode", grokModes[mode], "agent"}
 		} else {
-			args = []string{"--permission-mode", grokModes[mode], "agent"}
+			args = append(grokAllow(toolServersOf(snap)), "--permission-mode", grokModes[mode], "agent")
 		}
 		args = append(args, "--model", snap.ModelID)
 		if effort := acpEffort(snap); effort != "" {
@@ -628,8 +631,8 @@ func (ad acpDriver) attach(p *proc) {
 		ap.SetSelfTurns(func(about string) runturn.SelfTurn { return ad.e.selfTurnBegan(p, about) })
 		if p.mode != executor.ModeFull {
 			ap.SetPermissions(func(ctx context.Context, r acp.PermissionRequest) bool {
-				if p.chrome && acpBrowserTool(r) {
-					// The server asks about the browser tools itself; one action never shows two cards.
+				if server := acpToolServer(r); server != "" && serverIn(p.toolServers, server) {
+					// Loop Now's server decides about its own tools; one action never shows two cards.
 					return true
 				}
 				kind, title, detail := acpPermission(r)
@@ -891,8 +894,13 @@ func (ad acpDriver) ready(ctx context.Context, p *proc, spec startSpec) error {
 			ap.advertise(commands)
 		}
 	}
-	// The platform gives the session only the browser tools, to an Agent that may use Chrome.
-	mcp := acpBrowserMCP(e.browserCommand(snap))
+	// The platform gives the session only Loop Now's own tools.
+	var identity map[string]string
+	if ad.f.bareServers {
+		identity = identityOf(spec.env)
+	}
+	loopctl, servers := e.toolServers(snap)
+	mcp := acpToolServers(loopctl, servers, identity)
 	var modes []string // the session modes the agent offers
 	if spec.sessionFile != "" {
 		lost := !agent.LoadSession

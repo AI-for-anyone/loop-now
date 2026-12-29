@@ -18,17 +18,18 @@ import (
 
 	authhelper "loop-now/auth-helper"
 	"loop-now/internal/browsertools"
+	"loop-now/internal/drawingtools"
 )
 
-// browserModel is an OpenAI-compatible chat completions endpoint on loopback for TestInstalledPiBrowserTools: the
-// first request gets one tool call, the second another, every other request the text "done"; it keeps every request.
-type browserModel struct {
+// toolsModel is an OpenAI-compatible chat completions endpoint on loopback for TestInstalledPiOwnTools: each of the
+// first requests gets the next of its tool calls, every other request the text "done"; it keeps every request.
+type toolsModel struct {
 	mu       sync.Mutex
 	calls    [][2]string // name, arguments as JSON
 	requests []string
 }
 
-func (m *browserModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (m *toolsModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	m.mu.Lock()
 	m.requests = append(m.requests, string(body))
@@ -48,19 +49,19 @@ func (m *browserModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if call == nil {
 		chunk(map[string]any{"role": "assistant", "content": "done"}, "stop")
 	} else {
-		chunk(map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprintf("call_browser_%d", n), "type": "function",
+		chunk(map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprintf("call_own_%d", n), "type": "function",
 			"function": map[string]any{"name": call[0], "arguments": call[1]}}}}, "tool_calls")
 	}
 	fmt.Fprint(w, "data: [DONE]\n\n")
 }
 
-// TestInstalledPiBrowserTools runs the real Pi (LOOP_NOW_TEST_PI) with Loop Now's browser tools extension as Loop Now
+// TestInstalledPiOwnTools runs the real Pi (LOOP_NOW_TEST_PI) with Loop Now's own tools extension as Loop Now
 // starts it for an Agent without its own configuration (--no-extensions, --no-mcp), a scripted model on loopback and a
-// fake of loopctl's browser MCP server, in a temporary agent folder: nothing reaches a real model, Chrome or the
+// fake of loopctl's MCP servers, in a temporary agent folder: nothing reaches a real model, Chrome or the
 // person's ~/.pi. The model is offered the tools directly, its calls reach the server with Pi's tool call id, and a
 // screenshot's image goes back to the model. In Supervised, with Loop Now's permission gate loaded too, the gate lets
-// the browser tools through: the Loop Now server asks about them, so the gate shows no card of its own.
-func TestInstalledPiBrowserTools(t *testing.T) {
+// those tools through: the Loop Now server decides about them, so the gate shows no card of its own.
+func TestInstalledPiOwnTools(t *testing.T) {
 	r := installedPi(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -74,8 +75,8 @@ func TestInstalledPiBrowserTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// loopctl runs the fake browser MCP server with the node that runs Pi.
-	fake, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "..", "auth-helper", "testdata", "fake-browser-mcp.mjs"))
+	// loopctl runs the fake MCP servers with the node that runs Pi.
+	fake, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "..", "auth-helper", "testdata", "fake-tools-mcp.mjs"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,12 +84,16 @@ func TestInstalledPiBrowserTools(t *testing.T) {
 	if err := os.WriteFile(loopctl, []byte(fmt.Sprintf("#!/bin/sh\nexec %q %q \"$@\"\n", r.Node, fake)), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	tools, _ := json.Marshal(browsertools.MCPList())
+	servers, _ := json.Marshal([]map[string]any{
+		{"name": browsertools.ServerName, "args": []string{"browser", "mcp"}, "tools": browsertools.MCPList()},
+		{"name": drawingtools.ServerName, "args": []string{"drawing", "mcp"}, "tools": drawingtools.MCPList()},
+	})
 	for _, mode := range []string{"full", "supervised"} {
 		t.Run(mode, func(t *testing.T) {
-			model := &browserModel{calls: [][2]string{
+			model := &toolsModel{calls: [][2]string{
 				{"mcp__loop_now_browser__tabs_create", `{"url":"https://example.com/"}`},
 				{"mcp__loop_now_browser__screenshot", `{"tabId":7}`},
+				{"mcp__loop_now_drawings__create_drawing", `{"name":"Login","elements":[{"type":"ellipse","label":"Start"}]}`},
 			}}
 			srv := httptest.NewServer(model)
 			defer srv.Close()
@@ -108,14 +113,14 @@ func TestInstalledPiBrowserTools(t *testing.T) {
 			args := []string{r.CLI, "--mode", "rpc", "--no-approve", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-mcp",
 				"--provider", "fakeprov", "--model", "fake-1", "--session-dir", filepath.Join(dir, "sessions")}
 			env := []string{"HOME=" + root, "PATH=" + filepath.Dir(r.Node) + ":/usr/bin:/bin", "PI_CODING_AGENT_DIR=" + agentDir, "PI_TELEMETRY=0", "PI_OFFLINE=1",
-				"LOOP_NOW_BROWSER_MCP=" + loopctl, "LOOP_NOW_BROWSER_TOOLS=" + string(tools), "FAKE_MCP_LOG=" + mcpLog, "LOOPCTL_AGENT_URL=http://127.0.0.1:1/agent"}
-			nonce := "0123456789abcdef-browser"
+				"LOOP_NOW_TOOLS_LOOPCTL=" + loopctl, "LOOP_NOW_TOOLS=" + string(servers), "FAKE_MCP_LOG=" + mcpLog, "LOOPCTL_AGENT_URL=http://127.0.0.1:1/agent"}
+			nonce := "0123456789abcdef-tools"
 			if mode != "full" {
 				// The gate first, as Loop Now starts Pi.
 				args = append(args, "-e", filepath.Join(assets, "pi-permission-gate.mjs"))
 				env = append(env, "LOOP_NOW_PERMISSION_MODE="+mode, "LOOP_NOW_PERMISSION_NONCE="+nonce)
 			}
-			cmd := exec.Command(r.Node, append(args, "-e", filepath.Join(assets, "pi-browser-tools.mjs"))...)
+			cmd := exec.Command(r.Node, append(args, "-e", filepath.Join(assets, "pi-loop-now-tools.mjs"))...)
 			cmd.Dir = work
 			cmd.Env = env
 			c, err := Start(cmd)
@@ -143,7 +148,7 @@ func TestInstalledPiBrowserTools(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
-			res, err := c.Prompt(ctx, "Open example.com and take a screenshot.", nil)
+			res, err := c.Prompt(ctx, "Open example.com, take a screenshot and draw it.", nil)
 			if err != nil || res.Outcome != OutcomeCompleted {
 				t.Fatalf("turn: %+v %v\n%s", res, err, c.Stderr())
 			}
@@ -156,7 +161,7 @@ func TestInstalledPiBrowserTools(t *testing.T) {
 			model.mu.Lock()
 			requests := append([]string(nil), model.requests...)
 			model.mu.Unlock()
-			if len(requests) != 3 {
+			if len(requests) != 4 {
 				t.Fatalf("%d model requests", len(requests))
 			}
 			var first struct {
@@ -176,17 +181,22 @@ func TestInstalledPiBrowserTools(t *testing.T) {
 					t.Fatalf("the model is not offered %s: %v", tool.Name, offered)
 				}
 			}
+			for _, tool := range drawingtools.List() {
+				if !offered["mcp__loop_now_drawings__"+tool.Name] {
+					t.Fatalf("the model is not offered %s: %v", tool.Name, offered)
+				}
+			}
 			if !strings.Contains(requests[2], `"image_url"`) && !strings.Contains(requests[2], "data:image/jpeg;base64,AAAA") {
 				t.Fatalf("the screenshot's image does not reach the model: %s", requests[2])
 			}
 
 			f, err := os.Open(mcpLog)
 			if err != nil {
-				t.Fatalf("the browser MCP server never started: %v\n%s", err, c.Stderr())
+				t.Fatalf("the MCP servers never started: %v\n%s", err, c.Stderr())
 			}
 			defer f.Close()
 			var calls []string
-			starts := 0
+			var starts []string
 			sc := bufio.NewScanner(f)
 			for sc.Scan() {
 				var m struct {
@@ -200,14 +210,15 @@ func TestInstalledPiBrowserTools(t *testing.T) {
 				}
 				_ = json.Unmarshal(sc.Bytes(), &m)
 				if m.Start != nil {
-					starts++
+					starts = append(starts, strings.Join(m.Start, " "))
 				}
 				if m.Method == "tools/call" {
 					calls = append(calls, m.Params.Name+" "+string(m.Params.Arguments)+" "+m.Params.Meta["loop-now/toolCallId"])
 				}
 			}
-			if starts != 1 || len(calls) != 2 || calls[0] != `tabs_create {"url":"https://example.com/"} call_browser_1` || calls[1] != `screenshot {"tabId":7} call_browser_2` {
-				t.Fatalf("server started %d times, calls %q", starts, calls)
+			if strings.Join(starts, ", ") != "browser mcp, drawing mcp" || len(calls) != 3 || calls[0] != `tabs_create {"url":"https://example.com/"} call_own_1` || calls[1] != `screenshot {"tabId":7} call_own_2` ||
+				calls[2] != `create_drawing {"name":"Login","elements":[{"type":"ellipse","label":"Start"}]} call_own_3` {
+				t.Fatalf("servers started %q, calls %q", starts, calls)
 			}
 		})
 	}

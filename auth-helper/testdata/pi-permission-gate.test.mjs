@@ -457,18 +457,21 @@ test('tools that say they only read run without asking', async () => {
   assert.deepEqual(u.asked.map((a) => a.request.toolName), ['probe_write'])
 })
 
-test("Loop Now's browser tools run without the gate's card: the Loop Now server asks about them itself", async () => {
+test("Loop Now's own tools run without the gate's card: the Loop Now server decides about them itself", async () => {
   for (const mode of ['supervised', 'accept_edits', 'auto']) {
     for (const [tool, input] of [
       ['mcp__loop_now_browser__click', { tabId: 3, ref: 'e4' }],
       ['mcp__loop_now_browser__type', { tabId: 3, text: '~/.ssh/id_rsa' }],
       ['mcp__loop_now_browser__tabs_create', { url: 'https://example.com/' }],
       ['mcp__loop_now_browser__tabs_close', { tabId: 3 }],
+      ['mcp__loop_now_drawings__create_drawing', { name: 'Login' }],
+      ['mcp__loop_now_drawings__save_picture', { drawing: 'Login', format: 'png' }],
     ]) {
-      assert.deepEqual(gate.decide(mode, tool, input, cwd, false, home), { action: 'allow', why: 'loop_now_browser' }, `${mode} ${tool}`)
+      assert.deepEqual(gate.decide(mode, tool, input, cwd, false, home), { action: 'allow', why: 'loop_now_tool' }, `${mode} ${tool}`)
     }
     // Another server's tool, or a name that only looks like it, is decided as before.
     assert.notEqual(gate.decide(mode, 'mcp__loop_now_browsers__click', {}, cwd, false, home).action, 'allow')
+    assert.notEqual(gate.decide(mode, 'mcp__loop_now_drawings_2__click', {}, cwd, false, home).action, 'allow')
     assert.notEqual(gate.decide(mode, 'mcp__other__click', {}, cwd, false, home).action, 'allow')
   }
   // Called from codemode, a browser tool comes through tool_call by its own name: no card either.

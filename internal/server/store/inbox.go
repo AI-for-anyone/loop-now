@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"loop-now/internal/server/messageimage"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -199,6 +201,25 @@ func inboxSelect(previewChars int) string {
 	FROM inbox_messages m` + fj + tj
 }
 
+// drawingLine is a drawing in a message, as internal/server/drawingactions writes it: ![name](/drawings/<id>), with a backslash
+// before the brackets and backslashes of the name.
+var (
+	drawingLine = regexp.MustCompile(`!?\[((?:[^\[\]\\]|\\.)*)\]\(/drawings/[0-9a-fA-F-]{36}\)`)
+	drawingName = strings.NewReplacer(`\\`, `\`, `\[`, "[", `\]`, "]")
+)
+
+// previewOf is the preview of a message whose text the database cut to cut. A drawing in it is only its name: its address says
+// nothing to a reader and would take the room of the words after it.
+func previewOf(text, cut string) string {
+	if !strings.Contains(text, "](/drawings/") {
+		return cut
+	}
+	named := drawingLine.ReplaceAllStringFunc(text, func(line string) string {
+		return drawingName.Replace(drawingLine.FindStringSubmatch(line)[1])
+	})
+	return clipRunes(named, utf8.RuneCountInString(cut))
+}
+
 func scanInbox(row db.Scanner) (InboxMessage, error) {
 	var m InboxMessage
 	var question, answer, notice, images []byte
@@ -209,6 +230,7 @@ func scanInbox(row db.Scanner) (InboxMessage, error) {
 		&t.Kind, &t.ID, &t.Name, &t.OrgName, &t.ProjectName, &t.Platform, &t.ProjectID, &t.Deleted, &t.RuntimeID, &t.TaskID, &t.PluginID, &t.ChannelID, &question, &answer, &notice, &images,
 		&m.CancelledAt, &m.ReminderRunID, &m.ReminderTurnID, &node)
 	if err == nil {
+		m.Preview = previewOf(m.Text, m.Preview)
 		for _, v := range []*PartyView{f, t} {
 			if v.RuntimeID != uuid.Nil && v.TaskID != nil {
 				m.Task = &InboxTaskRef{TaskID: *v.TaskID, NodeRunID: node, RuntimeID: v.RuntimeID}

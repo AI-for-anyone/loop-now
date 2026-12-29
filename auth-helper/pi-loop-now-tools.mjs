@@ -1,29 +1,27 @@
-// Loop Now's browser tools for Pi. Loop Now loads this extension (-e) for an Agent that may use the person's Chrome,
-// with the tools in LOOP_NOW_BROWSER_TOOLS (JSON: name, description, inputSchema, annotations, as the MCP server lists
-// them) and loopctl in LOOP_NOW_BROWSER_MCP. Each tool becomes a direct Pi tool, named as Pi names an MCP server's
-// tools (mcp__loop_now_browser__<tool>); the first call starts loopctl's browser MCP server (`<loopctl> browser mcp`,
-// which inherits the Agent's LOOPCTL_AGENT_URL and LOOPCTL_AGENT_TOKEN from Pi's environment) for the session, and the
-// session's end stops it. Pi's own MCP support is not used: without the person's own configuration Loop Now runs Pi
-// with --no-mcp, and Pi cannot connect one server only. A call carries Pi's tool call id (_meta loop-now/toolCallId) so
-// that a screenshot is kept with that call in the run record. The Loop Now server checks every call and asks the
-// person about acting ones.
+// Loop Now's own tools for Pi: drawing for an Agent of a project, the browser for one that may use the person's Chrome.
+// Loop Now loads this extension (-e) with loopctl in LOOP_NOW_TOOLS_LOOPCTL and its MCP servers in LOOP_NOW_TOOLS (JSON: a
+// list of {name, args, tools}, the tools as the server lists them: name, description, inputSchema, annotations). Each tool
+// becomes a direct Pi tool, named as Pi names an MCP server's tools (mcp__loop_now_browser__<tool>); the first call of a
+// server's tool starts it (`<loopctl> browser mcp`, which inherits the Agent's LOOPCTL_AGENT_URL and LOOPCTL_AGENT_TOKEN
+// from Pi's environment) for the session, and the session's end stops it. Pi's own MCP support is not used: without the
+// person's own configuration Loop Now runs Pi with --no-mcp, and Pi cannot connect one server only. A call carries Pi's
+// tool call id (_meta loop-now/toolCallId) so that a picture is kept with that call in the run record. The Loop Now
+// server checks every call, and asks the person where one has to be asked.
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 
-export const SERVER = 'loop-now-browser'
-export const PREFIX = 'mcp__loop_now_browser__'
 const PROTOCOL = '2025-06-18'
 const START_TIMEOUT_MS = 15_000
 
-// Client is one MCP session with the browser MCP server, over its stdin and stdout (one JSON-RPC message a line).
+// Client is one MCP session with a server of loopctl, over its stdin and stdout (one JSON-RPC message a line).
 export class Client {
-  constructor(command, args = ['browser', 'mcp'], env = process.env) {
+  constructor(command, args, env = process.env) {
     this.next = 0
     this.pending = new Map()
     this.closed = null
     this.child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], env })
     this.child.on('error', (err) => this.end(err))
-    this.child.on('exit', (code, signal) => this.end(new Error(`the browser tools ended (${signal ?? `exit ${code}`})`)))
+    this.child.on('exit', (code, signal) => this.end(new Error(`the ${args[0]} tools ended (${signal ?? `exit ${code}`})`)))
     this.child.stdin.on('error', () => {})
     createInterface({ input: this.child.stdout }).on('line', (line) => this.receive(line))
   }
@@ -38,7 +36,7 @@ export class Client {
     const p = m.id === undefined || m.id === null ? undefined : this.pending.get(m.id)
     if (!p) return
     this.pending.delete(m.id)
-    if (m.error) p.reject(new Error(m.error.message ?? 'the browser tools answered with an error'))
+    if (m.error) p.reject(new Error(m.error.message ?? 'the tools answered with an error'))
     else p.resolve(m.result)
   }
 
@@ -101,11 +99,12 @@ export function content(result) {
   return out.length > 0 ? out : [{ type: 'text', text: 'Done.' }]
 }
 
-// tool is the Pi tool for one MCP tool of the server; client.request sends to the server.
-export function tool(client, t) {
+// tool is the Pi tool for one MCP tool of a server; client.request sends to the server.
+export function tool(client, server, t) {
+  const kind = server.name.replace(/^loop-now-/, '')
   return {
-    name: PREFIX + t.name,
-    label: `Browser: ${t.name}`,
+    name: `mcp__${server.name.replaceAll('-', '_')}__${t.name}`,
+    label: `${kind[0].toUpperCase()}${kind.slice(1)}: ${t.name}`,
     description: t.description ?? '',
     parameters: t.inputSchema ?? { type: 'object', properties: {} },
     annotations: t.annotations,
@@ -121,45 +120,55 @@ export function tool(client, t) {
   }
 }
 
-export default function install(pi) {
-  const command = process.env.LOOP_NOW_BROWSER_MCP
-  let tools
-  try {
-    tools = JSON.parse(process.env.LOOP_NOW_BROWSER_TOOLS ?? '')
-  } catch {
-    tools = null
-  }
-  if (!command || !Array.isArray(tools)) {
-    process.stderr.write('Loop Now browser tools: LOOP_NOW_BROWSER_MCP or LOOP_NOW_BROWSER_TOOLS is missing\n')
-    return
-  }
-  // The server process is started by the first call of the session (an extension may load where no session starts);
-  // calls made while it starts wait for it.
+// session is a server for the length of Pi's session: its process is started by the first call (an extension may load
+// where no session starts); calls made while it starts wait for it.
+function session(command, server) {
   let client = null
   let ready = null
   const connect = () => {
     if (!client || client.closed) {
-      const c = new Client(command)
+      const c = new Client(command, server.args)
       client = c
       ready = c.start().then(
         () => c,
         (err) => {
           c.close()
-          throw new Error(`Loop Now's browser tools did not start: ${err instanceof Error ? err.message : String(err)}`)
+          throw new Error(`Loop Now's ${server.args[0]} tools did not start: ${err instanceof Error ? err.message : String(err)}`)
         },
       )
     }
     return ready
   }
-  const session = {
+  return {
     async request(method, params, signal) {
       const c = await connect()
       return await c.request(method, params, signal)
     },
+    close() {
+      client?.close()
+      client = null
+    },
   }
-  for (const t of tools) if (t && typeof t.name === 'string') pi.registerTool(tool(session, t))
+}
+
+export default function install(pi) {
+  const command = process.env.LOOP_NOW_TOOLS_LOOPCTL
+  let servers
+  try {
+    servers = JSON.parse(process.env.LOOP_NOW_TOOLS ?? '')
+  } catch {
+    servers = null
+  }
+  if (!command || !Array.isArray(servers)) {
+    process.stderr.write("Loop Now's tools: LOOP_NOW_TOOLS_LOOPCTL or LOOP_NOW_TOOLS is missing\n")
+    return
+  }
+  const sessions = servers.map((server) => {
+    const s = session(command, server)
+    for (const t of server.tools) pi.registerTool(tool(s, server, t))
+    return s
+  })
   pi.on('session_shutdown', () => {
-    client?.close()
-    client = null
+    for (const s of sessions) s.close()
   })
 }

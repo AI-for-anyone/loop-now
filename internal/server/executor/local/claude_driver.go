@@ -16,7 +16,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"loop-now/internal/browsertools"
 	"loop-now/internal/procgroup"
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/agentruntime"
@@ -422,12 +421,9 @@ func (cd claudeDriver) start(ctx context.Context, spec startSpec) (started, erro
 	if !own {
 		args = append(args, "--tools", strings.Join(ClaudeCodeTools, ","))
 	}
-	// Loop Now's browser tools: loopctl's MCP server, its tools let through without Claude Code's own prompt (the
-	// server asks the person about each acting tool; measured on 2.1.333 in manual and auto). Anthropic's Claude in
-	// Chrome is always off, so the person's own settings (claudeInChromeDefaultEnabled) never add a second browser.
-	if cmd := e.browserCommand(snap); cmd != "" {
-		args = append(args, "--mcp-config", claudeBrowserMCP(cmd), "--allowedTools", "mcp__"+browsertools.ServerName)
-	}
+	args = append(args, claudeToolServers(e.toolServers(snap))...)
+	// Anthropic's Claude in Chrome is always off, so the person's own settings (claudeInChromeDefaultEnabled) never add a
+	// second browser.
 	args = append(args, "--no-chrome")
 	sessionID, sessionArgs := claudeSessionArgs(spec)
 	args = append(args, sessionArgs...)
@@ -511,8 +507,8 @@ func (cd claudeDriver) attach(p *proc) {
 		cp.SetSelfTurns(func() runturn.SelfTurn { return cd.e.selfTurnBegan(p, "") })
 		if p.mode != executor.ModeFull {
 			cp.SetPermissions(func(ctx context.Context, t ccstream.ToolPermission) ccstream.ToolDecision {
-				if isBrowserTool(t.ToolName) {
-					// The server asks about the browser tools itself; one action never shows two cards.
+				if isOwnTool(t.ToolName) {
+					// Loop Now's server decides about its own tools; one action never shows two cards.
 					return ccstream.ToolDecision{Allow: true}
 				}
 				kind, title, detail := claudeToolRequest(t)

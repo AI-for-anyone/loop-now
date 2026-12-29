@@ -43,6 +43,12 @@ WORKDIR /src/plugins
 COPY plugins/ ./
 RUN npm ci --ignore-scripts && npm run build
 
+# ---- The program that draws for Agents, with the editor's fonts next to it: this image has no console to take them from ----
+FROM nodebase AS drawingbuild
+WORKDIR /src/drawing-helper
+COPY drawing-helper/ ./
+RUN npm ci --ignore-scripts && npm run build -- --with-fonts
+
 # ---- 运行时 ----
 FROM nodebase AS runtime
 ARG PI_VERSION
@@ -67,6 +73,7 @@ COPY --from=gobuild /src/bin/loop-server /app/loop-server
 COPY --from=gobuild /out/loopctl-dist /app/loopctl-dist
 COPY --from=pluginbuild /src/plugins/host/dist/main.js /app/plugins/host/dist/main.js
 COPY --from=pluginbuild /src/plugins/official /app/plugins/official
+COPY --from=drawingbuild /src/drawing-helper/dist /app/drawing-helper
 
 ENV LOOP_NOW_LISTEN_ADDR=0.0.0.0:8780 \
     LOOP_NOW_ALLOWED_HOSTS=localhost,127.0.0.1 \
@@ -77,7 +84,8 @@ ENV LOOP_NOW_LISTEN_ADDR=0.0.0.0:8780 \
     LOOP_NOW_LOOPCTL_DIST_DIR=/app/loopctl-dist \
     LOOP_NOW_NODE_BIN=/usr/local/bin/node \
     LOOP_NOW_PLUGIN_HOST_ENTRY=/app/plugins/host/dist/main.js \
-    LOOP_NOW_PLUGIN_OFFICIAL_DIR=/app/plugins/official
+    LOOP_NOW_PLUGIN_OFFICIAL_DIR=/app/plugins/official \
+    LOOP_NOW_DRAWING_HELPER=/app/drawing-helper/main.js
 
 RUN mkdir -p /var/lib/loop-now
 VOLUME /var/lib/loop-now

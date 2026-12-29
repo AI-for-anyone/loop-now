@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react'
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react'
-import { t } from '@/i18n'
 import { phoneLineClass } from './side-row'
-import { AlarmDot, type Alarm } from './SideRow'
 
 // The tasks or the drawings of a project in the phone's drawer: a line that folds them, with their number and a dot for what is folded away,
 // then a row for each, one level below. The rows hang on a line of their own, which stands under the middle of the chevron, as the Agents
@@ -11,7 +9,7 @@ export function PhoneFold({
   list,
   heading,
   count,
-  alarm,
+  mark,
   open,
   onOpenChange,
   children,
@@ -20,7 +18,8 @@ export function PhoneFold({
   list: string
   heading: string
   count: number
-  alarm?: Alarm
+  // The dot, and what it says to a screen reader.
+  mark?: { dot: ReactNode; words: string }
   open: boolean
   onOpenChange: (open: boolean) => void
   children: ReactNode
@@ -31,7 +30,7 @@ export function PhoneFold({
       <button
         type="button"
         aria-expanded={open}
-        aria-label={[list, count, alarm && t.leftSide.task.status[alarm]].filter(Boolean).join(' · ')}
+        aria-label={[list, count, mark?.words].filter(Boolean).join(' · ')}
         onClick={() => onOpenChange(!open)}
         className={phoneLineClass}
       >
@@ -39,7 +38,7 @@ export function PhoneFold({
           <Chevron aria-hidden="true" className="size-3.5" strokeWidth={2} />
         </span>
         <span className="min-w-0 flex-1 truncate">{heading}</span>
-        {alarm && <AlarmDot tone={alarm} className="-mr-2" />}
+        {mark && <span className="-mr-2 flex">{mark.dot}</span>}
         <span aria-hidden="true" className="min-w-9 text-center tabular-nums">
           {count}
         </span>

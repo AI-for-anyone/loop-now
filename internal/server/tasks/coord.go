@@ -89,6 +89,15 @@ func (s *Service) executeTurn(ctx context.Context, turn store.TaskTurn, sink exe
 	if imageNote != "" {
 		turn.Text += "\n" + imageNote
 	}
+	note, saw := s.shownDrawing(ctx, turn, inst.AgentID)
+	if note != "" {
+		turn.Text += "\n" + note
+	}
+	defer func() {
+		if err == nil && result.Outcome != executor.OutcomeFailed {
+			saw()
+		}
+	}()
 	if s.Coord == nil {
 		return s.Executor.Execute(ctx, executor.Request{Images: images, AgentID: turn.RuntimeID, RunID: turn.ID, Message: executor.RunIDLine(turn.ID) + taskWakeText(turn), Origin: turn.Origin, MessageID: turnTrigger(turn)}, sink)
 	}

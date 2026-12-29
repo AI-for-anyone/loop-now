@@ -2530,8 +2530,43 @@ export interface paths {
          *
          *     `drawing.changed` is about the drawing itself: its name, or whether its file can be read. The stream stays open when the
          *     drawing is removed; when it comes back, another snapshot is sent.
+         *
+         *     `agents.drawing` says which Agents are drawing in it now, whenever that changes.
          */
         get: operations["streamDrawingEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drawings/{drawingId}/picture.svg": {
+        parameters: {
+            query?: {
+                theme?: "light" | "dark";
+            };
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A drawing as a picture, as it is now
+         * @description The whole drawing with a small margin, on its own background, texts as outlines, so it looks the same everywhere and
+         *     needs no fonts; an empty drawing gives an empty picture. `theme` dark is the drawing as the editor shows it in dark.
+         *
+         *     It has an `ETag`, which changes with the content, and `Cache-Control: private, no-cache`: the browser keeps it and asks
+         *     whether it is still the one, which costs little. Whoever shows it loads it again after a `drawing.changed` of
+         *     `GET /drawings/events`; an `<img>` does so only for another address, for example with the drawing's `updatedAt` as
+         *     one more query parameter, which is ignored here.
+         *
+         *     It is served such that nothing in it runs and nothing is loaded from elsewhere, as a picture of a drawing is. Returns
+         *     409 `drawing_unreadable` when the drawing's file cannot be read as a drawing now.
+         */
+        get: operations["getDrawingPicture"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8329,6 +8364,11 @@ export interface components {
             whenBusy?: components["schemas"]["WhenBusy"];
             /** @description IDs of images uploaded beforehand in the current session; must not be reused across Agents, tasks or nodes. For an image-only message send text as an empty string; the maximum count comes from context.limits. */
             imageIds?: string[];
+            /**
+             * Format: uuid
+             * @description The drawing shown beside the conversation when the message is sent; left out when none is. The Agent is told its name and address in that turn when it is another one than with the last message. One that is gone or of another project does not count, and the message is sent all the same.
+             */
+            shownDrawingId?: string;
         } & ({
             text?: unknown;
         } | {
@@ -9105,7 +9145,7 @@ export interface components {
             at: string;
             info: Record<string, never>;
         };
-        /** @description One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included, except the images Loop Now kept of the call (images, such as browser screenshots) */
+        /** @description One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included, except what a call of a drawing tool did (drawing) and the images Loop Now kept of the call (images, such as browser screenshots) */
         TimelineTool: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -9124,8 +9164,23 @@ export interface components {
             /** Format: date-time */
             endedAt: string | null;
             durationMs: number | null;
-            /** @description The images the call returned that Loop Now kept (Loop Now's browser screenshots), in the order they came; omitted when there are none */
+            /** @description The images the call returned that Loop Now kept (Loop Now's browser screenshots, the pictures its drawing tools gave), in the order they came; omitted when there are none */
             images?: components["schemas"]["ToolImage"][];
+            /** @description Set for a call of one of Loop Now's drawing tools */
+            drawing?: components["schemas"]["ToolDrawing"];
+        };
+        /** @description What a call of one of Loop Now's drawing tools was about, and what it did */
+        ToolDrawing: {
+            tool: components["schemas"]["DrawingTool"];
+            /**
+             * Format: uuid
+             * @description The drawing; null when the call was about none (list_drawings) or did not find it
+             */
+            drawingId: string | null;
+            /** @description The drawing's name when the call ended; null with drawingId */
+            name: string | null;
+            /** @description How many elements the call added, changed or deleted, one with its label being one; null for a tool that changes none and for a call that failed */
+            count: number | null;
         };
         /** @description An image a tool call returned that Loop Now kept, such as a browser screenshot; GET /tool-images/{imageId} gives its bytes */
         ToolImage: {
@@ -9515,7 +9570,7 @@ export interface components {
             inReplyTo: string | null;
             from: components["schemas"]["InboxParticipant"];
             to: components["schemas"]["InboxParticipant"];
-            /** @description The first characters of the text (200 by default, configurable) */
+            /** @description The first characters of the text (200 by default, configurable); a drawing in it (`![name](/drawings/<id>)`) is only its name */
             preview: string;
             /** @description interrupt or queue for messages to an Agent; null for messages to a person */
             whenBusy: components["schemas"]["WhenBusy"] | null;
@@ -9954,6 +10009,15 @@ export interface components {
              * @description The revision of its content, see `DrawingContent`
              */
             revision: number;
+            /** @description The Agents drawing in it now (`SseDrawingAgents`); left out when there are none */
+            agentsDrawing?: components["schemas"]["DrawingActor"][];
+        };
+        /**
+         * @description The Agents drawing in the drawing now, all of them, the one that began first at the front. An Agent is one from a change
+         *     it makes with its drawing tools until ten seconds after its last one; the list is empty when nobody draws any more.
+         */
+        SseDrawingAgents: {
+            agents: components["schemas"]["DrawingActor"][];
         };
         /** @description One change of a drawing's content */
         SseDrawingContentChanged: {
@@ -9971,6 +10035,34 @@ export interface components {
             elements: components["schemas"]["DrawingElement"][] | null;
             /** @description All settings of the drawing after the change; null when it changed none */
             appState: components["schemas"]["DrawingAppState"] | null;
+        };
+        /**
+         * @description A drawing tool, as loopctl's drawings MCP server lists it (its input schema is there)
+         * @enum {string}
+         */
+        DrawingTool: "list_drawings" | "create_drawing" | "get_drawing" | "add_elements" | "add_mermaid" | "update_elements" | "delete_elements" | "get_image" | "rename_drawing" | "save_picture";
+        DrawingActionRequest: {
+            tool: components["schemas"]["DrawingTool"];
+            /** @description The tool's arguments */
+            input: Record<string, never>;
+            /** @description The CLI's id of the tool call, as in BrowserActionRequest; what the call did, and the picture get_image gave, are kept with that tool call in the run record (TimelineTool.drawing and images) */
+            toolCallId?: string;
+        };
+        DrawingActionResult: {
+            content: components["schemas"]["DrawingActionContent"][];
+            /** @description The tool did not do what was asked; the text says why */
+            isError: boolean;
+        };
+        /** @description One part of a result, as MCP tool results have them - text, or an image (the picture of a drawing) */
+        DrawingActionContent: {
+            /** @enum {string} */
+            type: "text" | "image";
+            /** @description For text */
+            text?: string;
+            /** @description For image, the image's bytes */
+            data?: string;
+            /** @description For image, such as image/png */
+            mimeType?: string;
         };
         /** @description One event of a stream carried by GET /events */
         MultiplexedEvent: {
@@ -11812,6 +11904,11 @@ export interface components {
             whenBusy: "queue" | "interrupt";
             /** @description IDs of images uploaded beforehand in the current session; must not be reused across Agents, tasks or nodes. For an image-only message send text as an empty string; the maximum count comes from context.limits. */
             imageIds?: string[];
+            /**
+             * Format: uuid
+             * @description As in SendMessageInput: the drawing shown beside the conversation when the message is sent.
+             */
+            shownDrawingId?: string;
         } & ({
             text?: unknown;
         } | {
@@ -17179,6 +17276,65 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getDrawingPicture: {
+        parameters: {
+            query?: {
+                theme?: "light" | "dark";
+            };
+            header?: never;
+            path: {
+                drawingId: components["parameters"]["DrawingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    /** @description For the If-None-Match of the next request */
+                    ETag: string;
+                    "Content-Security-Policy": components["headers"]["DrawingFilePolicy"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": string;
+                };
+            };
+            /** @description The picture the client has (If-None-Match) is still the one */
+            304: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    /** @description For the If-None-Match of the next request */
+                    ETag: string;
+                    "Content-Security-Policy": components["headers"]["DrawingFilePolicy"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            /** @description The picture could not be made (`internal_error`) */
+            500: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getDrawingFile: {

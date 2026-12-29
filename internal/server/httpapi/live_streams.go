@@ -276,7 +276,7 @@ func (s *Server) openDrawingStream(ctx context.Context, id uuid.UUID, cursor str
 	}
 	ls, err := s.openCoordStream(ctx, coord.DrawingStream(id.String()), cursor, func() (any, error) {
 		d, revision, err := s.Drawings.Get(ctx, id)
-		return drawings.Snapshot{Drawing: d, Revision: revision}, err
+		return drawings.Snapshot{Drawing: d, Revision: revision, AgentsDrawing: s.Drawings.AgentsDrawing(id)}, err
 	})
 	return ls.watching(func() func() { return s.Drawings.Watch(id) }), err
 }

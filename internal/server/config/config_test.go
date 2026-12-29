@@ -471,10 +471,10 @@ func TestBundledDefaults(t *testing.T) {
 		t.Fatalf("should require configuration without loopctl-dist: %v", err)
 	}
 	c, err := Load(envOf(requiredEnv()))
-	if err != nil || c.NodeBin != "node" || c.PluginHostEntry != "" || c.PluginOfficialDir != "" {
+	if err != nil || c.NodeBin != "node" || c.PluginHostEntry != "" || c.PluginOfficialDir != "" || c.DrawingHelper != "" {
 		t.Fatalf("should keep the original defaults without bundled files: %v %+v", err, c)
 	}
-	for _, rel := range []string{BundledNode, BundledPluginHost} {
+	for _, rel := range []string{BundledNode, BundledPluginHost, BundledDrawingHelper} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -490,13 +490,21 @@ func TestBundledDefaults(t *testing.T) {
 	if c, err = Load(envOf(map[string]string{})); err != nil {
 		t.Fatal(err)
 	}
-	for got, want := range map[string]string{c.NodeBin: BundledNode, c.LoopctlDistDir: BundledLoopctlDist, c.PluginHostEntry: BundledPluginHost, c.PluginOfficialDir: BundledPluginOfficial} {
+	for got, want := range map[string]string{c.NodeBin: BundledNode, c.LoopctlDistDir: BundledLoopctlDist, c.PluginHostEntry: BundledPluginHost, c.PluginOfficialDir: BundledPluginOfficial, c.DrawingHelper: BundledDrawingHelper} {
 		if got != filepath.Join(dir, want) {
 			t.Errorf("should pick up the bundled %s: %q", want, got)
 		}
 	}
 	if c, err = Load(envOf(map[string]string{EnvNodeBin: fixturePath("/opt/node/bin/node"), EnvLoopctlDistDir: fixturePath("/opt/loopctl-dist")})); err != nil || c.NodeBin != fixturePath("/opt/node/bin/node") || c.LoopctlDistDir != fixturePath("/opt/loopctl-dist") {
 		t.Fatalf("environment variables should take precedence: %v %q %q", err, c.NodeBin, c.LoopctlDistDir)
+	}
+	env := map[string]string{EnvDrawingHelper: fixturePath("/opt/drawing-helper/main.js")}
+	if c, err = Load(envOf(env)); err != nil || c.DrawingHelper != fixturePath("/opt/drawing-helper/main.js") {
+		t.Fatalf("the drawing program that is set takes precedence: %v %q", err, c.DrawingHelper)
+	}
+	env[EnvDrawingHelper] = "drawing-helper/main.js"
+	if _, err = Load(envOf(env)); err == nil || !strings.Contains(err.Error(), EnvDrawingHelper) {
+		t.Fatalf("a relative path of the drawing program is refused: %v", err)
 	}
 }
 

@@ -337,7 +337,7 @@ func TestApply(t *testing.T) {
 		t.Errorf("who deleted a: %+v", by)
 	}
 
-	evs := e.events(stream)
+	evs := slices.DeleteFunc(e.events(stream), func(ev coord.Event) bool { return ev.Type == EventAgentsDrawing })
 	if kinds(evs) != "content.changed content.changed content.changed" {
 		t.Fatalf("told: %s", kinds(evs))
 	}
