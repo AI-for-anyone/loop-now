@@ -64,6 +64,8 @@
   --color-surface-high: var(--surface-hover);
   --button-hover-bg: var(--surface-hover);
   --button-active-bg: var(--surface-active);
+  --color-slider-track: var(--riso-blue);
+  --color-slider-thumb: var(--riso-blue);
   --default-border-color: var(--hairline);
   --dialog-border-color: var(--hairline);
   --sidebar-border-color: var(--hairline);
@@ -75,9 +77,8 @@
   --modal-shadow: var(--dialog-shadow);
 }
 
-/* Shape libraries, and the links to Excalidraw's own sites. */
-.excalidraw .default-sidebar-trigger,
-.excalidraw .HelpDialog__header {
+/* Shape libraries. */
+.excalidraw .default-sidebar-trigger {
   display: none;
 }
 
@@ -98,6 +99,22 @@
 .excalidraw .App-toolbar__extra-tools-dropdown.dropdown-menu--mobile {
   width: auto;
   margin-inline-end: 16px;
+}
+
+/* What closes a window: a square button like the console's. The window with the shortcuts begins with the focus on it. */
+.excalidraw .Dialog__close {
+  padding: 4px;
+  border-radius: var(--border-radius-md);
+  color: var(--ink-500);
+}
+
+.excalidraw .Dialog__close:hover {
+  color: var(--ink);
+}
+
+.excalidraw .Dialog__close:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--riso-blue);
 }
 
 /* The keys in the list of shortcuts: quiet, not in the color of what is chosen. */

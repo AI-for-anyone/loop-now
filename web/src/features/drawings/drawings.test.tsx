@@ -439,6 +439,20 @@ describe('a page of its own', () => {
     await waitFor(() => expect(document.title).toBe(text.page.title('Plan', defaultProject.name)))
   })
 
+  it('deleted and brought back, it leaves no message over its menu', async () => {
+    const drawing = makeDrawing({ name: 'Plan' })
+    const { user } = await setup({ drawings: [drawing], path: `/drawings/${drawing.id}` })
+    await editor('Plan')
+    const stream = await sourceOf(`/drawings/${drawing.id}/events`)
+    await user.click(await screen.findByRole('button', { name: text.moreActions }))
+    await user.click(await screen.findByRole('menuitem', { name: text.menu.delete }))
+    expect(await screen.findByText(text.deleted('Plan'))).toBeInTheDocument()
+    await act(async () => stream.emit('drawing.removed', { drawingId: drawing.id, projectId: drawing.projectId }))
+    await user.click(await screen.findByRole('button', { name: text.state.bringBack }))
+    expect(await editor('Plan')).toBeInTheDocument()
+    expect(document.querySelector('[data-toast]')).toBeNull()
+  })
+
   it('says when the drawing is gone, with a way back', async () => {
     await setup({ drawings: [], path: '/drawings/00000000-0000-7000-8000-0000000000ff' })
     expect(await screen.findByText(text.state.gone)).toBeInTheDocument()
@@ -455,5 +469,23 @@ describe('on a phone', () => {
     await user.click(await within(drawer).findByRole('link', { name: 'Plan' }))
     expect(await screen.findByRole('group', { name: text.view('Plan') })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: t.shell.nav })).toBeNull()
+  })
+
+  it('the line stands with the Agents, and the drawings hang one level below it', async () => {
+    actAsPhone()
+    const { user } = await setup({ open: false, drawings: Array.from({ length: 6 }, (_, index) => makeDrawing({ name: `Plan ${index}` })) })
+    const drawer = await openPhoneDrawer(user)
+    const fold = await within(drawer).findByRole('button', { name: new RegExp(`^${text.list(defaultProject.name)}`) })
+    await user.click(fold)
+    const agents = within(drawer).getByRole('list', { name: t.shell.tree.projectAgents(defaultProject.name) })
+    const drawings = within(drawer).getByRole('list', { name: text.list(defaultProject.name) })
+    expect(fold.parentElement).toBe(agents.parentElement)
+    expect(agents).not.toHaveClass('border-l')
+    // Under the middle of the chevron: the row's padding of 8px, half of the chevron's 24px, less the line itself.
+    expect(fold).toHaveClass('px-2')
+    expect(fold.firstElementChild).toHaveClass('w-6')
+    expect(drawings).toHaveClass('ml-[19px]', 'border-l', 'pl-2.5')
+    expect(within(drawings).getAllByRole('link')).toHaveLength(5)
+    expect(within(drawings).getByRole('button', { name: text.more(1) })).toBeInTheDocument()
   })
 })

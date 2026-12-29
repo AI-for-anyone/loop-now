@@ -12,7 +12,7 @@ export interface DrawingActions {
   versions: (drawing: Drawing) => void
   copyLink: (drawing: Drawing) => void
   remove: (drawing: Drawing) => void
-  bringBack: (drawing: Pick<Drawing, 'id' | 'name'>) => void
+  bringBack: (drawing: Pick<Drawing, 'id'>) => void
 }
 
 // The drawings of all projects; undefined until they are there.

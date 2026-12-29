@@ -2,7 +2,8 @@
 export const focusDrawing = (within: ParentNode | null) => within?.querySelector<HTMLElement>('.excalidraw')?.focus({ preventScroll: true })
 
 // A menu, a window or a field of the editor that is closed takes the focus with it, and then nobody hears the next key. While this is on, the
-// drawing gets it back after a key or a click in the editor. A focus that is anywhere else, as in the message box, stays there.
+// drawing gets it back after a key or a click in the editor. A window that is open has it instead: what is pressed would otherwise change the
+// drawing behind the window. A focus that is anywhere else, as in the message box, stays there.
 export function keepFocus(editor: HTMLElement): () => void {
   const onUse = ({ target }: Event) => {
     // Its windows stand beside the page.
@@ -10,9 +11,9 @@ export function keepFocus(editor: HTMLElement): () => void {
     // What was closed is gone with the next frame or the one after it.
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        if (document.activeElement !== document.body) return
-        // A window that opens may leave the focus nowhere too, and would not hear Escape: the one with the shortcuts, whose links are hidden.
+        const { activeElement, body } = document
         const open = document.querySelector<HTMLElement>('.excalidraw-modal-container .Modal__content')
+        if (activeElement !== body && !(open && editor.contains(activeElement))) return
         if (open) open.focus({ preventScroll: true })
         else focusDrawing(editor)
       }),

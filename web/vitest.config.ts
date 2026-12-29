@@ -12,6 +12,8 @@ export default mergeConfig(
       environment: 'jsdom',
       css: false,
       restoreMocks: true,
+      // The drawing editor's package imports a CommonJS module by name, which only the build knows how to do.
+      server: { deps: { inline: [/@excalidraw\/(excalidraw|laser-pointer)\//] } },
       projects: [
         {
           extends: true,

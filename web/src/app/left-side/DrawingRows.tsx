@@ -185,6 +185,10 @@ function DrawingRow({ drawing, current, unseen, last, onClick }: { drawing: Draw
   )
 }
 
+// The drawings on a phone, one level below their line: they hang on a line of their own, which stands under the middle of its chevron, as the
+// Agents hang below their project.
+const phoneBranchClass = 'ml-[19px] flex min-w-0 flex-col gap-0.5 border-l border-sidebar-border pl-2.5'
+
 // The same in the phone's drawer, with its taller rows. On a phone drawings are for looking: there is nothing to make or change.
 export function PhoneDrawingRows({
   project,
@@ -220,7 +224,7 @@ export function PhoneDrawingRows({
         </span>
       </button>
       {open && (
-        <ul aria-label={text.list(project.name)} className="flex flex-col gap-0.5">
+        <ul aria-label={text.list(project.name)} className={phoneBranchClass}>
           {(all ? drawings : drawings.slice(0, DRAWINGS_SHOWN)).map((drawing) => (
             <li key={drawing.id} className="min-w-0">
               <a
@@ -245,7 +249,7 @@ export function PhoneDrawingRows({
           ))}
           {drawings.length > DRAWINGS_SHOWN && (
             <li>
-              <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className={cn(lineClass, 'pl-10')}>
+              <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className={cn(lineClass, 'pl-[41px]')}>
                 {all ? text.less : text.more(drawings.length - DRAWINGS_SHOWN)}
               </button>
             </li>

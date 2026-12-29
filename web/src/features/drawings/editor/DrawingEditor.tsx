@@ -12,6 +12,7 @@ import { useTheme } from '@/theme/store'
 import { focusDrawing, keepFocus } from '../focus'
 import { readPens, readView, viewOf, writePens, writeView } from '../remembered-view'
 import type { DrawingSession } from '../session'
+import { inOrder } from './as-given'
 import { isFileKey, sortDrop } from './own-events'
 import { editorPort } from './port'
 import { allInView, middleInView } from './views'
@@ -35,9 +36,11 @@ const pensOf = (state: AppState) => Object.fromEntries(Object.entries(state).fil
 
 const startOf = (content: Schemas['DrawingContent'], viewOnly: boolean) => {
   const seen = readView(content.drawing.id)
+  const elements = inOrder([...content.elements, ...content.deletedElements])
   return {
+    elements,
     data: {
-      elements: [...content.elements, ...content.deletedElements],
+      elements,
       appState: {
         ...readPens(),
         ...content.appState,
@@ -61,7 +64,7 @@ export default function DrawingEditor({ session, content, name, viewOnly, onImpo
   const root = useRef<HTMLDivElement>(null)
 
   // Before the editor is taken down: what is not saved is read from it.
-  useLayoutEffect(() => (api ? session.attach(editorPort(api)) : undefined), [api, session])
+  useLayoutEffect(() => (api ? session.attach(editorPort(api, start.elements)) : undefined), [api, session, start])
 
   // Someone who opened the drawing can go on with the keys; someone who writes elsewhere meanwhile is left alone.
   useEffect(() => {

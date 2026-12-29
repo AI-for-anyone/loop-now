@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { excalidrawFiles, packageDir, withoutOtherSites, withoutStrangersPages, workerBase } from './excalidraw-files.ts'
+import { excalidrawFiles, packageDir, withAllChinese, withOwnHelp, withoutOtherSites, withoutStrangersPages, withWindowsForThePage, workerBase } from './excalidraw-files.ts'
 
 const files = excalidrawFiles()
 const names = [...files.keys()]
@@ -54,14 +55,55 @@ describe('the code of the drawing editor', () => {
     expect(showing[0]!.length - changed.length).toBeLessThan(100)
   })
 
-  it('stops the build when the package no longer has the places that are changed', () => {
-    expect(() => withoutOtherSites('const x="https://esm.sh/a"')).toThrow(/esm\.sh/)
-    expect(() => withoutStrangersPages('f("iframe",{srcDoc:page(html)})')).toThrow(/srcDoc/)
+  it('has a help window without the links to other sites, and with a button that closes it', () => {
+    const helping = codeFiles.map(code).filter((text) => text.includes('className:"HelpDialog"'))
+    expect(helping).toHaveLength(1)
+    const linkRow = /([\w$]+)=\(\)=>[\w$]+\("div",\{className:"HelpDialog__header"/.exec(helping[0]!)![1]!
+    expect(helping[0]!.split(`(${linkRow},{})`)).toHaveLength(2)
+    const changed = withOwnHelp(helping[0]!)
+    expect(changed).not.toContain(`(${linkRow},{})`)
+    expect(changed).toMatch(/className:"HelpDialog",showCloseButton:!0,children:\[[\w$]+\([\w$]+,\{title:[\w$]+\("helpDialog\.shortcuts"\)/)
+    expect(changed.match(/"(CtrlOrCmd|Alt)\+"\+[\w$]+\("keys\.arrows",null,"Arrow Key"\)|`\$\{[\w$]+\("keys\.wheel",null,"Wheel"\)\}\+\$\{/g)).toHaveLength(3)
   })
 
-  it('is left alone where it has neither', () => {
-    expect(withoutOtherSites('const x=1')).toBe('const x=1')
-    expect(withoutStrangersPages('const x=1')).toBe('const x=1')
+  it('makes its windows as large as the page has room for, not the editor in a narrow panel', () => {
+    const opening = codeFiles.map(code).filter((text) => text.includes('"Dialog--fullscreen"'))
+    expect(opening).toHaveLength(1)
+    const changed = withWindowsForThePage(opening[0]!)
+    expect(changed).toMatch(/([\w$]+)=[\w$]+\(\)\.formFactor==="phone"&&matchMedia\("[^"]+"\)\.matches;[\s\S]{1,1500}\{"Dialog--fullscreen":\1\}/)
+    expect(changed).toMatch(/classList\.toggle\("excalidraw--mobile",[\w$]+\.formFactor==="phone"&&matchMedia\("[^"]+"\)\.matches\)/)
+    // The editor itself still goes by its own size, and so does all else in it.
+    expect(changed).toMatch(/"excalidraw--mobile":this\.editorInterface\.formFactor==="phone",/)
+    expect(changed.match(/matchMedia\("\(max-width: 599px/g)).toHaveLength(2)
+  })
+
+  it('has a Chinese text for each English one that Loop Now can show', async () => {
+    const locale = (start: string) => join(dist, 'locales', readdirSync(join(dist, 'locales')).find((name) => name.startsWith(start) && name.endsWith('.js'))!)
+    const keysOf = (texts: object, at = ''): string[] => Object.entries(texts).flatMap(([key, text]) => (typeof text === 'object' ? keysOf(text, `${at}${key}.`) : text ? [at + key] : []))
+    const chineseOf = (code: string) => {
+      const name = /([\w$]+) as default\b/.exec(code)![1]!
+      return new Function(`${code.replace(/import\s*"[^"]+";?/g, '').replace(/export\s*\{[^}]*\};?/, '')};return ${name}`)() as Record<string, Record<string, string>>
+    }
+    const { default: english } = (await import(/* @vite-ignore */ pathToFileURL(locale('en-')).href)) as { default: object }
+    const own = readFileSync(locale('zh-CN'), 'utf8')
+    const [before, after] = [chineseOf(own), chineseOf(withAllChinese(own))]
+    const has = new Set(keysOf(after))
+    // Excalidraw's own service: nothing of it is shown.
+    expect(keysOf(english).filter((key) => !has.has(key))).toEqual(['labels.tryExcalidrawPlus', 'labels.plusFreeTrial', 'alerts.collabNewerVersion'])
+    expect(after.imageExportDialog!.header).toBe(before.imageExportDialog!.header)
+    expect(keysOf(after).length).toBeGreaterThan(keysOf(before).length + 40)
+  })
+
+  it('stops the build when the package no longer has the places that are changed', () => {
+    expect(() => withAllChinese('export default {}')).toThrow(/withAllChinese/)
+    expect(() => withoutOtherSites('const x="https://esm.sh/a"')).toThrow(/esm\.sh/)
+    expect(() => withoutStrangersPages('f("iframe",{srcDoc:page(html)})')).toThrow(/srcDoc/)
+    expect(() => withOwnHelp('f(D,{className:"HelpDialog",children:[a,b]})')).toThrow(/withOwnHelp/)
+    expect(() => withWindowsForThePage('f(D,{className:g({"Dialog--fullscreen":wide(x)})})')).toThrow(/withWindowsForThePage/)
+  })
+
+  it('is left alone where it has none of them', () => {
+    for (const change of [withoutOtherSites, withoutStrangersPages, withOwnHelp, withWindowsForThePage]) expect(change('const x=1')).toBe('const x=1')
   })
 
   it('shares with its background workers only what does without a page', () => {
