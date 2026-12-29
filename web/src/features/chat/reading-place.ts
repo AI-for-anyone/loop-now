@@ -25,10 +25,20 @@ export function readingPlace(area: HTMLElement, content: HTMLElement): ReadingPl
   return marks.length > 0 ? { marks } : null
 }
 
-// The scrollTop that shows the place as it was; null when nothing of it is left.
-export function scrollTopOf(area: HTMLElement, place: ReadingPlace): number | null {
+// An element and how far its top is to be from the top edge.
+export interface HeldElement {
+  element: Element
+  top: number
+}
+
+// What to hold, at the present width, so that the place shows as it was; null when nothing of it is left.
+export function heldAt(area: HTMLElement, place: ReadingPlace): HeldElement | null {
   const mark = place.marks.findLast(({ element }) => area.contains(element))
-  if (!mark) return null
-  const rect = mark.element.getBoundingClientRect()
-  return area.scrollTop + rect.top + mark.share * height(rect) - mark.below - area.getBoundingClientRect().top
+  return mark ? { element: mark.element, top: mark.below - mark.share * height(mark.element.getBoundingClientRect()) } : null
+}
+
+// The scrollTop that puts it there; null when it is gone.
+export function scrollTopOf(area: HTMLElement, held: HeldElement): number | null {
+  if (!area.contains(held.element)) return null
+  return area.scrollTop + held.element.getBoundingClientRect().top - area.getBoundingClientRect().top - held.top
 }

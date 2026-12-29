@@ -154,11 +154,13 @@ describe('conversation area scrolling', () => {
   })
 
   // Every turn is 1000 px high at 800 px width and 1500 px at 400 px width; the positions follow from scrollTop.
-  function layOut(area: HTMLElement, size: { width: number }) {
+  // `unsettled` is what the first turn is lower by until long messages are folded or opened up at a new width.
+  function layOut(area: HTMLElement, size: { width: number; unsettled?: number }) {
+    const less = () => size.unsettled ?? 0
     const turnHeight = () => (size.width === 800 ? 1000 : 1500)
     const turns = Array.from(area.firstElementChild!.querySelectorAll<HTMLElement>('[data-run-id]')).filter((node, i, all) => !all.slice(0, i).some((other) => other.contains(node)))
     const content = area.firstElementChild!
-    const measure = () => { metrics.scrollHeight = turns.length * turnHeight() }
+    const measure = () => { metrics.scrollHeight = turns.length * turnHeight() - less() }
     measure()
     Object.defineProperty(area, 'clientWidth', { configurable: true, get: () => size.width })
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -166,11 +168,12 @@ describe('conversation area scrolling', () => {
       if (this === content) return new DOMRect(0, -area.scrollTop, size.width, metrics.scrollHeight)
       // What is inside a turn is not laid out: the turn itself is the innermost mark.
       if (turn === -1) return new DOMRect(0, 0, size.width, 0)
-      return new DOMRect(0, turn * turnHeight() - area.scrollTop, size.width, turnHeight())
+      return new DOMRect(0, turn * turnHeight() - (turn > 0 ? less() : 0) - area.scrollTop, size.width, turnHeight() - (turn > 0 ? 0 : less()))
     })
     onTestFinished(() => { vi.restoreAllMocks() })
-    return (width: number) => {
+    return (width: number, unsettled = 0) => {
       size.width = width
+      size.unsettled = unsettled
       measure()
       // A browser takes the position back when there is less to scroll, and tells so before the observer.
       const top = area.scrollTop
@@ -196,6 +199,23 @@ describe('conversation area scrolling', () => {
       resize(800)
       expect(log.scrollTop).toBe(2500)
     }
+  })
+
+  it('what is above settles a moment after the width changed: the text still stays', () => {
+    clampScrollTop()
+    render(<List {...props} hasOlder={false} pages={pagesOf('One', 'Two', 'Three', 'Four')} onLoadOlder={() => {}} />)
+    const log = screen.getByRole('log')
+    const resize = layOut(log, { width: 800 })
+    resize(800)
+    log.scrollTop = 2500
+    fireEvent.scroll(log)
+    resize(400, 600)
+    expect(log.scrollTop).toBe(3150)
+    resize(400)
+    expect(log.scrollTop).toBe(3750)
+    resize(800, 600)
+    resize(800)
+    expect(log.scrollTop).toBe(2500)
   })
 
   it('moved on while it is narrow, the new place is the one that is kept', () => {
