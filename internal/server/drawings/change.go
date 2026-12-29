@@ -142,10 +142,12 @@ func (s *Service) write(ctx context.Context, e *entry, d store.Drawing, root *os
 			save.Purged = append(save.Purged, id)
 		}
 	}
-	at, err := replaceFile(root, d.File, data, stamp{d.FileSize, d.FileTime})
+	seen := stamp{d.FileSize, d.FileTime}
+	at, replaced, err := replaceFile(root, d.File, data, seen)
 	if err != nil {
 		return d, err
 	}
+	e.keepFormer(replaced, before, seen, now)
 	next.FileSize, next.FileTime, next.Ahead = at.size, at.time, false
 	save.Drawing = next
 	if err := s.saveWithVersion(ctx, e, save, old); err != nil {

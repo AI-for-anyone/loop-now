@@ -137,8 +137,8 @@ func (s *Service) scanned(p *project, err error) {
 	p.problem = problem
 }
 
-// tend looks after a drawing in memory: whether its file changed (back: it was gone and is there again), whether a copy
-// is due, and whether it is still needed.
+// tend looks after a drawing in memory: whether its file changed (back: it was gone and is there again) or a former one
+// did, whether a copy is due, and whether it is still needed.
 func (s *Service) tend(ctx context.Context, id uuid.UUID) (project uuid.UUID, back bool) {
 	s.mu.Lock()
 	e := s.entries[id]
@@ -154,6 +154,7 @@ func (s *Service) tend(ctx context.Context, id uuid.UUID) (project uuid.UUID, ba
 	if open {
 		project, back = s.glance(ctx, e)
 	}
+	s.lookAtFormers(ctx, e, false)
 	now := s.now()
 	if e.unkept() && (!open || now.Sub(e.changedAt) >= quietFor || now.Sub(e.keptAt) >= keepEvery) {
 		if err := s.refreshCopy(ctx, e); err != nil {
@@ -261,6 +262,7 @@ func (s *Service) keepAll(ctx context.Context) {
 	s.mu.Unlock()
 	for _, id := range ids {
 		e := s.lock(id)
+		s.lookAtFormers(ctx, e, true)
 		if err := s.refreshCopy(ctx, e); err != nil {
 			s.warn("could not keep a copy of a drawing", id, err)
 		}

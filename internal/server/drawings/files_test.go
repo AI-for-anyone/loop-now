@@ -2,6 +2,7 @@ package drawings
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -60,15 +61,21 @@ func TestReplaceAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := replaceFile(root, "a", []byte("two!"), seen)
+	next, old, err := replaceFile(root, "a", []byte("two!"), seen)
 	if err != nil || text(t, path) != "two!" {
 		t.Fatalf("replace: %v, %q", err, text(t, path))
+	}
+	if old != nil { // where files can be exchanged
+		defer old.Close()
+		if data, err := io.ReadAll(old); err != nil || string(data) != "one" {
+			t.Errorf("the former file: %q, %v", data, err)
+		}
 	}
 	if info, _ := os.Stat(path); stampOf(info) != next || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Errorf("it returns the stamp of the new file and keeps the permissions: %v", info.Mode())
 	}
 	write(t, path, "someone else")
-	if _, err := replaceFile(root, "a", []byte("three"), next); !errors.Is(err, errFileChanged) || text(t, path) != "someone else" {
+	if _, _, err := replaceFile(root, "a", []byte("three"), next); !errors.Is(err, errFileChanged) || text(t, path) != "someone else" {
 		t.Errorf("a file changed since then stays: %v, %q", err, text(t, path))
 	}
 	onlyFiles(t, dir, "a")
@@ -103,7 +110,7 @@ func TestReplaceWhileAnotherProgramWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 		beforeReplace = other
-		_, err = replaceFile(root, "a", []byte("two"), seen)
+		_, _, err = replaceFile(root, "a", []byte("two"), seen)
 		beforeReplace = nil
 		if !errors.Is(err, errFileChanged) || text(t, path) != "someone else" {
 			t.Errorf("%s: %v, %q", name, err, text(t, path))

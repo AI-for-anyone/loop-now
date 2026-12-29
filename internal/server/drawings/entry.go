@@ -40,6 +40,8 @@ type entry struct {
 	keptAt      time.Time
 	newPictures bool // that are not in the copy
 
+	formers []*former // its files that were replaced a moment ago
+
 	announced time.Time   // when the list's stream last had it
 	waiting   *time.Timer // it will have it again
 }
@@ -105,7 +107,7 @@ func (s *Service) lock(id uuid.UUID) *entry {
 }
 
 func (s *Service) unlock(e *entry) {
-	filled := e.scene != nil || e.told
+	filled := e.scene != nil || e.told || len(e.formers) > 0
 	e.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()

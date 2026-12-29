@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/coord"
 )
 
@@ -97,8 +98,18 @@ func (w *window) draw(id string, deleted bool) error {
 		id, version, rand.IntN(1<<30), id, deleted, time.Now().UnixMilli(), w.name))
 	w.merge([]json.RawMessage{raw})
 	w.mu.Unlock()
-	_, err := w.e.s.Apply(ctx, w.id, Person(), Change{ClientID: w.name, Elements: []json.RawMessage{raw}})
-	return err
+	return w.e.send(w.id, Person(), Change{ClientID: w.name, Elements: []json.RawMessage{raw}})
+}
+
+// send sends a change again while the file cannot be read, as the contract asks: another program that cut the file may
+// take a while to write it.
+func (e *env) send(id uuid.UUID, by Actor, change Change) error {
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		_, err := e.s.Apply(ctx, id, by, change)
+		if !apperr.Is(err, apperr.CodeDrawingUnreadable) || time.Now().After(end) {
+			return err
+		}
+	}
 }
 
 func (w *window) states() string {
@@ -155,8 +166,7 @@ func TestEveryoneAtTheSameTime(t *testing.T) {
 	painter := Agent(uuid.New(), "painter")
 	working.Go(func() {
 		for i := range strokes / 2 {
-			_, err := e.s.Apply(ctx, d.ID, painter, change(el(fmt.Sprintf("agent-%d", i), 1, "")))
-			fail(err)
+			fail(e.send(d.ID, painter, change(el(fmt.Sprintf("agent-%d", i), 1, ""))))
 			time.Sleep(time.Duration(rand.IntN(25)) * time.Millisecond)
 		}
 	})

@@ -77,18 +77,19 @@ func readFile(root *os.Root, name string, limit int64) ([]byte, stamp, error) {
 var beforeReplace func()
 
 // replaceFile gives a file other content, in one step, if it is still the one with the stamp seen; errFileChanged when
-// it is not. Then what the other program wrote is there. It returns the new stamp.
-func replaceFile(root *os.Root, name string, data []byte, seen stamp) (stamp, error) {
+// it is not. Then what the other program wrote is there. It returns the new stamp and, where it can, the former file,
+// open and without a name: a program that opened it before may still be about to write into it.
+func replaceFile(root *os.Root, name string, data []byte, seen stamp) (mine stamp, old *os.File, err error) {
 	info, err := lookAt(root, name)
 	if errors.Is(err, fs.ErrNotExist) || (err == nil && stampOf(info) != seen) {
-		return stamp{}, errFileChanged
+		return stamp{}, nil, errFileChanged
 	}
 	if err != nil {
-		return stamp{}, err
+		return stamp{}, nil, err
 	}
 	temp, mine, err := writeTemp(root, data, info.Mode().Perm())
 	if err != nil {
-		return stamp{}, err
+		return stamp{}, nil, err
 	}
 	defer func() { _ = root.Remove(temp) }()
 	if beforeReplace != nil {
@@ -96,32 +97,35 @@ func replaceFile(root *os.Root, name string, data []byte, seen stamp) (stamp, er
 	}
 	dir, err := root.Open(".")
 	if err != nil {
-		return stamp{}, err
+		return stamp{}, nil, err
 	}
 	defer dir.Close()
 	switch err := exchange(dir, temp, name); {
 	case errors.Is(err, errors.ErrUnsupported):
 		if info, err := lookAt(root, name); err != nil || stampOf(info) != seen {
-			return stamp{}, errFileChanged
+			return stamp{}, nil, errFileChanged
 		}
-		return mine, root.Rename(temp, name)
+		return mine, nil, root.Rename(temp, name)
 	case errors.Is(err, fs.ErrNotExist):
-		return stamp{}, errFileChanged
+		return stamp{}, nil, errFileChanged
 	case err != nil:
-		return stamp{}, err
+		return stamp{}, nil, err
 	}
 	// The former file has the temporary name now. If it is not the one that was read, it goes back to its place.
 	if info, err := lookAt(root, temp); err == nil && stampOf(info) == seen {
-		return mine, nil
+		if old, err = root.Open(temp); err != nil {
+			old = nil // nobody can look at it later then, as where files cannot be exchanged
+		}
+		return mine, old, nil
 	}
 	if err := exchange(dir, temp, name); err != nil {
-		return stamp{}, err
+		return stamp{}, nil, err
 	}
 	// And if someone wrote into the new file in this moment, that is what was written last.
 	if info, err := lookAt(root, temp); err == nil && stampOf(info) != mine {
 		_ = exchange(dir, temp, name)
 	}
-	return stamp{}, errFileChanged
+	return stamp{}, nil, errFileChanged
 }
 
 // createFile makes a file; fs.ErrExist when there is one of that name.
