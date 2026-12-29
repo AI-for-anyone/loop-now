@@ -42,6 +42,26 @@ function swallowNextClick() {
   window.setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0)
 }
 
+function swallowClickOfRelease(pointerId: number) {
+  const done = () => {
+    window.removeEventListener('pointerup', onUp, true)
+    window.removeEventListener('pointercancel', onCancel, true)
+    window.removeEventListener('pointerdown', done, true)
+  }
+  const onUp = (up: PointerEvent) => {
+    if (up.pointerId !== pointerId) return
+    done()
+    swallowNextClick()
+  }
+  const onCancel = (cancel: PointerEvent) => {
+    if (cancel.pointerId === pointerId) done()
+  }
+  window.addEventListener('pointerup', onUp, true)
+  window.addEventListener('pointercancel', onCancel, true)
+  // A new press means the release was missed (let go outside the window): its click is wanted.
+  window.addEventListener('pointerdown', done, true)
+}
+
 export function useSidebarDrag(scrollRef: RefObject<HTMLElement | null>, onDrop: (list: string, from: number, to: number) => void) {
   const [drag, setDrag] = useState<SidebarDrag | null>(null)
   const onDropRef = useRef(onDrop)
@@ -131,7 +151,9 @@ export function useSidebarDrag(scrollRef: RefObject<HTMLElement | null>, onDrop:
         if (key.key !== 'Escape' || !dragging) return
         key.preventDefault()
         key.stopPropagation()
-        finish(false)
+        stop()
+        // The button is still down: the click to swallow comes when it is let go.
+        swallowClickOfRelease(pointerId)
       }
       function stop() {
         window.removeEventListener('pointermove', onMove)

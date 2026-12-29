@@ -518,8 +518,9 @@ export function MessageList({
   }
 
   return (
-    // Centered 960px conversation stream with a zero-width-tax floating PrecisionRuler overlay on the right edge.
-    <div className="relative flex h-full min-h-0 flex-1 flex-col">
+    // Centered 960px conversation stream. The floating PrecisionRuler on the right edge takes no width beside the column; where the
+    // conversation is too narrow for that (a page open beside it), the column leaves room for the ticks.
+    <div className="@container relative flex h-full min-h-0 flex-1 flex-col">
       <div
         ref={container}
         onScroll={onScroll}
@@ -530,7 +531,14 @@ export function MessageList({
         role="log"
         aria-label={t.chat.messagesLabel}
       >
-        <div ref={content} data-message-column className="mx-auto flex w-full max-w-[960px] min-w-0 flex-col gap-5 px-4 pt-4 pb-6 sm:px-6">
+        <div
+          ref={content}
+          data-message-column
+          className={cn(
+            'mx-auto flex w-full max-w-[960px] min-w-0 flex-col gap-5 px-4 pt-4 pb-6 sm:px-6',
+            turns.length > 1 && 'nav:pr-10 nav:@[992px]:pr-6',
+          )}
+        >
           {loadingOlder && <p className="text-center text-[13.5px] font-bold text-ink-500">{t.chat.loadingOlder}</p>}
           {hasOlder && !loadingOlder && (
             <Button variant="ghost" size="sm" className="self-center" disabled={refreshing} onClick={loadOlder}>
