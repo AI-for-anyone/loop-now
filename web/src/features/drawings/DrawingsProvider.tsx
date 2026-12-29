@@ -58,7 +58,7 @@ export function DrawingsProvider({ onOpen, onRemoved, children }: { onOpen: (dra
   // Replies hang on this: it changes when a drawing comes, goes or moves, not whenever somebody draws.
   const files = drawings?.map(({ id, projectId, path }) => `${id}\n${projectId}\n${path}`).sort().join('\n\n')
   const links = useMemo<DrawingLinks>(
-    () => ({ idAt: (rawURL) => drawingIdAt(drawings, rawURL), open: actions.open }),
+    () => ({ idAt: (address) => drawingIdAt(drawings, address), open: actions.open }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [files, actions],
   )

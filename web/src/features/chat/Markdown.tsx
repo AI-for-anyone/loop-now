@@ -314,7 +314,7 @@ function LocalFileLink({
 // a new tab, while in-page anchors (e.g. footnotes) jump within the current page. Local folder files open in the panel beside the
 // conversation, or as their sandboxed raw view in a new tab where there is no panel or it has no viewer for them; directories navigate
 // via React Router into the Folder tab, and outside/missing paths stay non-clickable text with a tooltip. So does any path in a text
-// without a folder, unless it is a page of the console, which opens in place.
+// without a folder, unless it is a page of the console (ConsoleLink).
 function Link(allProps: MarkdownLinkProps) {
   const {
     href,
@@ -368,10 +368,15 @@ function Link(allProps: MarkdownLinkProps) {
   }
   if (/^(https?:\/\/|mailto:)/i.test(href)) return <a {...props} href={href} target="_blank" rel="noopener noreferrer">{body}</a>
   if (href.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(href)) return <a {...props} href={href}>{body}</a>
-  if (isConsoleAddress(href)) {
-    return inRouter ? <RouterLink {...props} to={href} data-md-console-link>{body}</RouterLink> : <a {...props} href={href}>{body}</a>
-  }
+  if (isConsoleAddress(href)) return <ConsoleLink {...props} href={href}>{body}</ConsoleLink>
   return <span title={props.title ?? readablePath(href)}>{children}</span>
+}
+
+// A link to a page of the console opens in place, and one to a drawing opens the drawing beside the page.
+function ConsoleLink({ href, ...props }: ComponentProps<'a'> & { href: string }) {
+  const inRouter = useInRouterContext()
+  const drawing = useDrawingLink(href)
+  return inRouter && !drawing ? <RouterLink {...props} to={href} data-md-console-link /> : <a {...props} href={href} onClick={drawing?.onClick} />
 }
 
 // The path as it was written: Markdown percent-encodes the characters that an address cannot have.

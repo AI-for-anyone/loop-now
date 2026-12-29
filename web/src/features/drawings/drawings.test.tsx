@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
+import { http, HttpResponse, type HttpHandler } from 'msw'
 import { useLayoutEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
@@ -9,6 +9,7 @@ import { t } from '@/i18n'
 import { defaultProject, makeAgent, projectsUrl } from '@/test/api'
 import { element, fakeDrawings, makeDrawing, person } from '@/test/drawings'
 import { FakeEventSource } from '@/test/fake-event-source'
+import { consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { actAsPhone, baseHandlers, openPhoneDrawer, panel, setWindowWidth, sidebar } from '@/test/shell'
@@ -66,10 +67,10 @@ const sourceOf = (path: string) => waitFor(() => {
   return source
 })
 
-async function setup({ drawings = [makeDrawing({ name: 'Plan' })], path = agentPage, open = true }: { drawings?: ReturnType<typeof makeDrawing>[]; path?: string; open?: boolean } = {}) {
+async function setup({ drawings = [makeDrawing({ name: 'Plan' })], path = agentPage, open = true, handlers = [] }: { drawings?: ReturnType<typeof makeDrawing>[]; path?: string; open?: boolean; handlers?: HttpHandler[] } = {}) {
   window.localStorage.setItem(SIDEBAR_EXPANDED_PROJECTS_KEY, JSON.stringify([defaultProject.id]))
   const fake = fakeDrawings(drawings)
-  server.use(...fake.handlers, http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })), ...baseHandlers([web, other]))
+  server.use(...handlers, ...fake.handlers, http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })), ...baseHandlers([web, other]))
   // A drawing's own events begin with where it stands; there are none for one that is not there.
   vi.stubGlobal(
     'EventSource',
@@ -164,6 +165,25 @@ describe('the left side', () => {
     fireEvent.drop(await line(), { dataTransfer: { files: [new File(['hello'], 'Sketch.excalidraw')], types: ['Files'] } })
     expect(await screen.findByText(text.failed.notADrawing('Sketch.excalidraw'))).toBeInTheDocument()
     expect(fake.state.created).toEqual([])
+  })
+})
+
+describe('a link to a drawing in a message that waits', () => {
+  // 1400 px leave room for the panel beside the page, 950 px do not.
+  it.each([
+    [1400, 'beside the page: the card stays', 1],
+    [950, 'over the page: the card, which would lie on it, closes', 0],
+  ])('at %s px it opens %s', async (width, _, cards) => {
+    setWindowWidth(width)
+    const drawing = makeDrawing({ name: 'Plan' })
+    const message = makeInboxMessage({ from: externalParty(makeIdentity()), to: consoleParty, text: `The plan is drawn.\n\n[Plan](/drawings/${drawing.id})` })
+    const { user, router } = await setup({ drawings: [drawing], handlers: fakeInbox({ messages: [message], projectOf: () => defaultProject.id }).handlers })
+    await screen.findByRole('list', { name: /waits? for you$/ })
+    await user.keyboard('{Meta>}j{/Meta}')
+    await user.click(await within(screen.getByRole('dialog')).findByRole('link', { name: 'Plan' }))
+    expect(await editor('Plan')).toBeInTheDocument()
+    expect(router.state.location.pathname).toContain(web.id)
+    expect(document.querySelectorAll('[data-waiting-card]')).toHaveLength(cards)
   })
 })
 

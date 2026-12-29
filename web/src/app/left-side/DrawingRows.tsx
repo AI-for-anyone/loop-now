@@ -39,7 +39,8 @@ function useOpenDrawing(onSelect?: () => void) {
 }
 
 // The drawings of a project, after its Agents: a line that folds them, like the one of its tasks, then a row for each, the last changed one
-// first. An .excalidraw file dropped on the line becomes a drawing.
+// first. An .excalidraw file dropped on the line becomes a drawing. Their buttons come up under the pointer; on a touch screen they are
+// always there, like those of the other rows.
 export function DrawingRows({
   project,
   drawings,
@@ -95,13 +96,13 @@ export function DrawingRows({
             onClick={() => onOpenChange(project.id, !open)}
             className={cn(
               sideRowClass(false),
-              'text-[12px] leading-4 text-sidebar-group group-hover/line:bg-sidebar-hover hover:text-sidebar-fg',
+              'text-[12px] leading-4 text-sidebar-group group-hover/line:bg-sidebar-hover hover:text-sidebar-fg pointer-coarse:pr-8',
               dropping && 'bg-sidebar-hover text-sidebar-fg shadow-[inset_0_0_0_1.5px_var(--riso-blue)]',
             )}
           >
             <Chevron aria-hidden="true" className="size-3.5 justify-self-center" strokeWidth={2} />
             <span className="truncate">{dropping ? text.dropHere : text.heading}</span>
-            <span aria-hidden="true" className="min-w-4 text-center tabular-nums group-hover/line:opacity-0 group-has-[:focus-visible]/line:opacity-0">
+            <span aria-hidden="true" className="min-w-4 text-center tabular-nums not-pointer-coarse:group-hover/line:opacity-0 not-pointer-coarse:group-has-[:focus-visible]/line:opacity-0">
               {drawings.length}
             </span>
           </button>
@@ -112,7 +113,7 @@ export function DrawingRows({
               title={text.createIn(project.name)}
               disabled={!reachable}
               onClick={() => onCreate(project.id)}
-              className="absolute top-1 right-1 inline-flex size-6 cursor-pointer items-center justify-center rounded-[4px] text-sidebar-muted opacity-0 outline-none group-hover/line:opacity-100 group-has-[:focus-visible]/line:opacity-100 hover:text-sidebar-fg focus-visible:shadow-focus disabled:pointer-events-none disabled:text-sidebar-muted/40"
+              className="absolute top-1 right-1 inline-flex size-6 cursor-pointer items-center justify-center rounded-[4px] text-sidebar-muted opacity-0 outline-none pointer-coarse:opacity-100 group-hover/line:opacity-100 group-has-[:focus-visible]/line:opacity-100 hover:text-sidebar-fg focus-visible:shadow-focus disabled:pointer-events-none disabled:text-sidebar-muted/40"
             >
               <NavIcon name="plus" className="size-3.5 [stroke-width:2.2]" />
             </button>
@@ -146,11 +147,11 @@ function DrawingRow({ drawing, current, last, onClick }: { drawing: Drawing; cur
         onClick={onClick}
         aria-current={current ? 'true' : undefined}
         title={drawing.name}
-        className={cn(sideRowClass(current), !current && (menuOpen ? 'bg-sidebar-hover' : 'group-hover/drawing:bg-sidebar-hover'))}
+        className={cn(sideRowClass(current), 'pointer-coarse:pr-8', !current && (menuOpen ? 'bg-sidebar-hover' : 'group-hover/drawing:bg-sidebar-hover'))}
       >
         <DrawingTabIcon className="size-3.5 justify-self-center text-sidebar-group" />
         <RowName tone="rest" current={current}>
-          <span className={cn('min-w-0 truncate group-hover/drawing:pr-5 group-has-[:focus-visible]/drawing:pr-5', menuOpen && 'pr-5')}>{drawing.name}</span>
+          <span className={cn('min-w-0 truncate not-pointer-coarse:group-hover/drawing:pr-5 not-pointer-coarse:group-has-[:focus-visible]/drawing:pr-5', menuOpen && 'not-pointer-coarse:pr-5')}>{drawing.name}</span>
         </RowName>
       </a>
       <DrawingMenu
@@ -160,7 +161,7 @@ function DrawingRow({ drawing, current, last, onClick }: { drawing: Drawing; cur
         onOpenChange={setMenuOpen}
         className={cn(
           'absolute top-1 right-1 inline-flex size-6 cursor-pointer items-center justify-center rounded-[4px] text-sidebar-muted outline-none hover:text-sidebar-fg focus-visible:shadow-focus',
-          menuOpen ? 'opacity-100' : 'opacity-0 group-hover/drawing:opacity-100 group-has-[:focus-visible]/drawing:opacity-100',
+          menuOpen ? 'opacity-100' : 'opacity-0 pointer-coarse:opacity-100 group-hover/drawing:opacity-100 group-has-[:focus-visible]/drawing:opacity-100',
         )}
         iconClassName="size-3.5"
       />
