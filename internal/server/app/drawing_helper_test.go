@@ -68,7 +68,7 @@ func TestDrawingHelperRunsWithTheServer(t *testing.T) {
 	if err := json.Unmarshal(d.Elements[0], &saw); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(saw.Args, []string{"--fonts", fonts}) || !slices.Contains(saw.Flags, "--max-semi-space-size=2") {
+	if !slices.Equal(saw.Args, []string{"--fonts", fonts}) || !slices.Equal(saw.Flags, []string{"--max-semi-space-size=2", "--optimize-for-size"}) {
 		t.Fatalf("started with %v %v", saw.Flags, saw.Args)
 	}
 	if want, _ := filepath.EvalSymlinks(filepath.Join(w.cfg.WorkRoot, "platform", "drawing-helper")); saw.Dir != want {
