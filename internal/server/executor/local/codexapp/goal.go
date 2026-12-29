@@ -165,27 +165,24 @@ func (t *turn) noGoalTurn() {
 	t.finish(runturn.Result{Outcome: runturn.OutcomeCompleted, Text: strings.TrimSpace(text + "\n\n" + note)})
 }
 
-// pauseGoal asks Codex to pause the goal after a stop (which set t.pausing), so it starts no turn for it; once Codex
-// has answered, a goal with no turn of Codex running ends as stopped (a running one ends with its turn).
+// pauseGoal asks Codex to pause the goal after a stop (which set t.pausing), so it starts no turn for it.
 func (t *turn) pauseGoal() {
-	ch, err := t.c.request("thread/goal/set", map[string]any{"threadId": t.threadID, "status": "paused", "origin": "user"})
-	if err != nil {
-		t.stoppedBetweenTurns()
-		return
+	params := map[string]any{"threadId": t.threadID, "status": "paused", "origin": "user"}
+	if err := t.c.requestThen("thread/goal/set", params, func(reply) { t.goalPaused() }); err != nil {
+		t.goalPaused()
 	}
-	go func() {
-		<-ch
-		t.stoppedBetweenTurns()
-	}()
 }
 
-func (t *turn) stoppedBetweenTurns() {
+// goalPaused takes Codex's answer to the pause after a stop: the reply ends now when Codex's turn has ended, and as
+// stopped when no turn of Codex runs (a running one ends with its turn).
+func (t *turn) goalPaused() {
 	t.mu.Lock()
-	if t.finished || t.id != "" {
-		t.mu.Unlock()
-		return
+	defer t.mu.Unlock()
+	t.unpaused = false
+	switch {
+	case t.held != nil:
+		t.finishLocked(*t.held)
+	case t.id == "":
+		t.finishLocked(runturn.Result{Outcome: runturn.OutcomeAborted, Text: t.text.String()})
 	}
-	text := t.text.String()
-	t.mu.Unlock()
-	t.finish(runturn.Result{Outcome: runturn.OutcomeAborted, Text: text})
 }

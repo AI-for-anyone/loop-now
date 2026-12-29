@@ -120,7 +120,8 @@ func closeRoot(root *os.Root) {
 	}
 }
 
-// content is look for those who need what the drawing holds: afterwards it is in e.scene.
+// content is look for those who need what the drawing holds: afterwards it is in e.scene, with what was written into its
+// former files.
 func (s *Service) content(ctx context.Context, e *entry) (store.Drawing, *os.Root, error) {
 	for range attempts {
 		d, root, err := s.look(ctx, e)
@@ -132,30 +133,45 @@ func (s *Service) content(ctx context.Context, e *entry) (store.Drawing, *os.Roo
 			return d, nil, problemError(d)
 		}
 		e.used = s.now()
-		if e.scene != nil {
-			return d, root, nil
+		if e.scene == nil {
+			err = s.load(e, d, root)
 		}
-		// What the drawing holds is ahead of its file: the copy has it all.
-		if d.Ahead && d.KeptRevision != nil && *d.KeptRevision == d.Revision {
-			sc, err := s.keptSceneOf(d.ID, lastFile)
-			if err == nil {
-				e.scene = sc
+		if err == nil {
+			if d, err = s.takeFormers(ctx, e, d, root); err == nil {
 				return d, root, nil
 			}
-			s.warn("could not read the copy of a drawing", d.ID, err)
-		}
-		r, err := s.read(root, d.File, true)
-		if err == nil && r.scene != nil && r.at == (stamp{d.FileSize, d.FileTime}) {
-			e.scene = r.scene
-			return d, root, nil
+			closeRoot(root)
+			continue
 		}
 		closeRoot(root)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errFileChanged) {
+		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errFileChanged) {
 			return d, nil, err
 		}
 		// It was written since the look a moment ago.
 	}
 	return store.Drawing{}, nil, errFileChanged
+}
+
+// load reads what a drawing holds into memory; errFileChanged when its file is not the one of d.
+func (s *Service) load(e *entry, d store.Drawing, root *os.Root) error {
+	// What the drawing holds is ahead of its file: the copy has it all.
+	if d.Ahead && d.KeptRevision != nil && *d.KeptRevision == d.Revision {
+		sc, err := s.keptSceneOf(d.ID, lastFile)
+		if err == nil {
+			e.scene = sc
+			return nil
+		}
+		s.warn("could not read the copy of a drawing", d.ID, err)
+	}
+	r, err := s.read(root, d.File, true)
+	if err != nil {
+		return err
+	}
+	if r.scene == nil || r.at != (stamp{d.FileSize, d.FileTime}) {
+		return errFileChanged
+	}
+	e.scene = r.scene
+	return nil
 }
 
 // problemError says why a drawing cannot be opened.
@@ -223,7 +239,7 @@ func (s *Service) takeFile(ctx context.Context, e *entry, d store.Drawing, root 
 	}
 	ahead := m.ahead
 	if m.rewrite {
-		if at, err := s.rewrite(root, d.File, m.scene, r.at); errors.Is(err, errFileChanged) {
+		if at, err := s.rewrite(e, root, d.File, m.scene, r); errors.Is(err, errFileChanged) {
 			return err
 		} else if err != nil {
 			s.warn("could not write a drawing back into its file", d.ID, err)
@@ -271,13 +287,18 @@ func (s *Service) takeFile(ctx context.Context, e *entry, d store.Drawing, root 
 	return nil
 }
 
-// rewrite writes a drawing into the file that another program wrote a moment ago.
-func (s *Service) rewrite(root *os.Root, file string, sc *scene, at stamp) (stamp, error) {
-	data, err := sc.fit(MaxBytes, s.now())
+// rewrite writes a drawing into the file that another program wrote a moment ago. The caller holds e.mu.
+func (s *Service) rewrite(e *entry, root *os.Root, file string, sc *scene, wrote reading) (stamp, error) {
+	now := s.now()
+	data, err := sc.fit(MaxBytes, now)
 	if err != nil {
 		return stamp{}, err
 	}
-	return replaceFile(root, file, data, at)
+	at, replaced, err := replaceFile(root, file, data, wrote.at)
+	if err == nil {
+		e.keepFormer(replaced, wrote.scene, wrote.at, now)
+	}
+	return at, err
 }
 
 // fileChangedAt is when a file was changed, as far as its time can be believed.

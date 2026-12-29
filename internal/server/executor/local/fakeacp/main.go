@@ -14,6 +14,7 @@
 // prompt: agy .gemini/antigravity-cli/conversations/<id>.db (with -wal) and brain/<id>/, Grok
 // .grok/sessions/<escaped cwd>/<id>/; Grok also appends each prompt to .grok/sessions/<escaped cwd>/prompt_history.jsonl.
 // FAKEACP_SLOW (a duration) delays --version and models; FAKEACP_HANG=grok or agy makes them hang for that flavor.
+// While $FAKEACP_HOME/.models-wait exists, models does not answer.
 // It plays agy 1.5.14 or Grok 1.0.88, or the version of the release fakerelease laid it out as.
 //
 // The first "fake:" word of a prompt decides the reply:
@@ -221,6 +222,12 @@ func main() {
 		}
 		if os.Getenv("FAKEACP_HANG") == flavor() {
 			select {}
+		}
+		for args[0] == "models" {
+			if _, err := os.Stat(filepath.Join(home(), ".models-wait")); err != nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
 	}
 	switch {

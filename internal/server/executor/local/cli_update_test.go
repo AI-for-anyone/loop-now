@@ -283,6 +283,8 @@ func TestCLIUpdateWaitsForBackgroundWork(t *testing.T) {
 // shiftingModels is a model catalog a test changes while the executor runs (as the CLIs' model lists change).
 type shiftingModels struct {
 	cur atomic.Pointer[modelcatalog.Catalog]
+	// await stands for the wait for the CLI's first list.
+	await func(ctx context.Context, provider, model string) bool
 }
 
 func newShiftingModels(providers ...modelcatalog.Provider) *shiftingModels {
@@ -306,6 +308,9 @@ func (m *shiftingModels) ResolveThinking(provider, model string, level *string) 
 }
 func (m *shiftingModels) SupportsImages(provider, model string) bool {
 	return m.cur.Load().SupportsImages(provider, model)
+}
+func (m *shiftingModels) AwaitModel(ctx context.Context, provider, model string) bool {
+	return m.await != nil && m.await(ctx, provider, model)
 }
 
 func codexModels(ids ...string) modelcatalog.Provider {

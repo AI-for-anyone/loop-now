@@ -130,7 +130,7 @@ func near(ms float64, now time.Time) bool {
 
 // write saves a change: first into the file, in one step, then the row, and then the windows are told. A change without
 // new elements or settings (a picture) is no new revision. errFileChanged when another program wrote the file since it
-// was read; then nothing has happened. The caller holds e.mu, and e.scene is the content at d.
+// was read; then nothing has happened. What one writes in the last moment is in the former file (takeFormers). The caller holds e.mu, and e.scene is the content at d.
 func (s *Service) write(ctx context.Context, e *entry, d store.Drawing, root *os.Root, by store.DrawingBy, ed edit) (store.Drawing, error) {
 	now, before, next := s.now(), e.scene, d
 	ed.scene.sweep(now)
@@ -161,10 +161,12 @@ func (s *Service) write(ctx context.Context, e *entry, d store.Drawing, root *os
 			save.Purged = append(save.Purged, id)
 		}
 	}
-	at, err := replaceFile(root, d.File, data, stamp{d.FileSize, d.FileTime})
+	seen := stamp{d.FileSize, d.FileTime}
+	at, replaced, err := replaceFile(root, d.File, data, seen)
 	if err != nil {
 		return d, err
 	}
+	e.keepFormer(replaced, before, seen, now)
 	next.FileSize, next.FileTime, next.Ahead = at.size, at.time, false
 	save.Drawing = next
 	if err := s.saveWithVersion(ctx, e, save, old); err != nil {
@@ -240,6 +242,9 @@ func (s *Service) change(ctx context.Context, e *entry, by Actor, edited func(d 
 			return d, err
 		}
 		next, err := s.write(ctx, e, d, root, byOf(by), ed)
+		if n := len(e.formers); err == nil && n > 0 && e.formers[n-1].written() {
+			_, _ = s.takeFormers(ctx, e, next, root) // it was written in the last moment; what fails is tried again at the next look
+		}
 		closeRoot(root)
 		if !errors.Is(err, errFileChanged) {
 			return next, err

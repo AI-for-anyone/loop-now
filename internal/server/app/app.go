@@ -169,6 +169,9 @@ type Options struct {
 	// CodexModelsMaxAge and CodexModelsStaleAge replace how old a local CLI's model list may be before a read of the
 	// model lists reads it again (1 minute), and how old when the last read may be out of date (10 seconds); for tests.
 	CodexModelsMaxAge, CodexModelsStaleAge time.Duration
+	// FirstReadTimeout replaces how long the first list of a local CLI's models is waited for (see firstReadTimeout),
+	// for tests.
+	FirstReadTimeout time.Duration
 	// DesktopChannel is the desktop app's channel (see internal/server/confirmation); nil when the app does not run
 	// this server.
 	DesktopChannel io.ReadWriteCloser
@@ -683,7 +686,11 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	// restart left queued for Agents on Pi, or set to a version of Claude, run right away, and without the list their
 	// models would not be found. A CLI that is not installed answers at once; one that takes longer is read on in the
 	// background, as are the sizes of Claude Code's models.
-	first, cancelFirst := context.WithTimeout(ctx, firstReadTimeout)
+	firstRead := o.FirstReadTimeout
+	if firstRead <= 0 {
+		firstRead = firstReadTimeout
+	}
+	first, cancelFirst := context.WithTimeout(ctx, firstRead)
 	claude, readsClaude := readers[agentruntime.ClaudeCode]
 	if readsClaude {
 		go a.localModelRefresher(baseCtx, claude, cfg.CodexModelsRefresh)
@@ -696,10 +703,23 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		}
 	}
 	cancelFirst()
-	for _, r := range readers {
-		if r != claude {
-			go a.localModelRefresher(baseCtx, r, cfg.CodexModelsRefresh)
+	// The others' (Codex, Grok, Antigravity) take seconds more, so the start does not wait for them. Whoever needs one
+	// of their models before its first list was read waits for it (AwaitModel).
+	for runtime, r := range readers {
+		if r == claude {
+			continue
 		}
+		if !r.wasRead() {
+			read, listed := r.read, models.ExpectFirstList(runtime, firstRead)
+			r.read = func(ctx context.Context) bool {
+				stale := read(ctx)
+				if ctx.Err() == nil { // else it was cut off: the server ends, or whoever asked for the read has gone
+					listed()
+				}
+				return stale
+			}
+		}
+		go a.localModelRefresher(baseCtx, r, cfg.CodexModelsRefresh)
 	}
 	a.API.RefreshLocalModels = func(ctx context.Context) {
 		var wg sync.WaitGroup

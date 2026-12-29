@@ -241,3 +241,119 @@ func TestGoalAnswerAfterTheWaitEnded(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 }
+
+// When the reply of a stopped goal has ended, the goal is paused: Codex may end the turn before the client has gone on
+// from sending the interrupt, and what the client sends next, for the message that follows, must find it paused.
+func TestGoalStoppedIsPausedWhenItsReplyEnds(t *testing.T) {
+	s := newScriptedCodex(t)
+	running, ended := make(chan struct{}), make(chan struct{})
+	var results chan runturn.Result
+	var result runturn.Result
+	status, atEnd := "", ""
+	s.on = func(method string, id int64, params map[string]any) {
+		switch {
+		case method == "thread/goal/set" && params["objective"] == "tidy up":
+			status = "active"
+			s.reply(id, map[string]any{"goal": map[string]any{"objective": "tidy up", "status": "active"}})
+			s.goalUpdated("active")
+			s.turnStarted("t1")
+			s.delta("t1", "m1", ".")
+			close(running)
+		case method == "turn/interrupt":
+			s.reply(id, map[string]any{})
+			s.turnCompleted("t1", "interrupted")
+			result = waitResult(t, results)
+			atEnd = status
+			close(ended)
+		case method == "thread/goal/set" && params["status"] == "paused":
+			status = "paused"
+			s.reply(id, map[string]any{"goal": map[string]any{"objective": "tidy up", "status": "paused"}})
+			s.goalUpdated("paused")
+		}
+	}
+	results = s.runGoal()
+	<-running
+	if err := s.c.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	<-ended
+	if result.Outcome != runturn.OutcomeAborted || result.Text != "." || atEnd != "paused" {
+		t.Fatalf("stopped goal: %+v, the goal is %s", result, atEnd)
+	}
+}
+
+// A turn that ends by itself just as the person stops the goal: the reply ends as stopped, and not before Codex has
+// paused the goal. The turn Codex starts for the goal in that moment is stopped as one of its own.
+func TestGoalTurnEndsByItselfAsItIsStopped(t *testing.T) {
+	s := newScriptedCodex(t)
+	running := make(chan struct{})
+	pause := make(chan int64, 1)
+	interrupted := make(chan any, 4)
+	s.on = func(method string, id int64, params map[string]any) {
+		switch {
+		case method == "thread/goal/set" && params["objective"] == "tidy up":
+			s.reply(id, map[string]any{"goal": map[string]any{"objective": "tidy up", "status": "active"}})
+			s.turnStarted("t1")
+			s.delta("t1", "m1", "one")
+			close(running)
+		case method == "thread/goal/set" && len(pause) == 0:
+			s.turnCompleted("t1", "completed")
+			pause <- id
+		case method == "turn/interrupt":
+			interrupted <- params["turnId"]
+		}
+	}
+	results := s.runGoal()
+	<-running
+	if err := s.c.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	s.turnStarted("t2")
+	s.delta("t2", "m2", "two")
+	select {
+	case r := <-results:
+		t.Fatalf("the reply ended before the goal was paused: %+v", r)
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.reply(<-pause, map[string]any{"goal": map[string]any{"objective": "tidy up", "status": "paused"}})
+	s.goalUpdated("paused")
+	if r := waitResult(t, results); r.Outcome != runturn.OutcomeAborted || r.Text != "one" {
+		t.Fatalf("stopped goal: %+v", r)
+	}
+	if len(interrupted) != 1 || <-interrupted != "t2" || !s.c.isOwnTurn("t2") {
+		t.Fatal("the turn Codex started for the goal was not stopped as its own")
+	}
+}
+
+// When Codex exits before it has answered the pause, the reply ends all the same.
+func TestGoalStopWhenCodexExits(t *testing.T) {
+	for name, over := range map[string]bool{"while its turn runs": false, "after its turn": true} {
+		t.Run(name, func(t *testing.T) {
+			s := newScriptedCodex(t)
+			running := make(chan struct{})
+			s.on = func(method string, id int64, params map[string]any) {
+				if method == "thread/goal/set" && params["objective"] == "tidy up" {
+					s.reply(id, map[string]any{"goal": map[string]any{"objective": "tidy up", "status": "active"}})
+					s.turnStarted("t1")
+					close(running)
+				}
+				if method == "turn/interrupt" && over {
+					s.turnCompleted("t1", "interrupted")
+				}
+			}
+			results := s.runGoal()
+			<-running
+			if err := s.c.Interrupt(); err != nil {
+				t.Fatal(err)
+			}
+			want := runturn.OutcomeFailed
+			if over {
+				want = runturn.OutcomeAborted
+			}
+			s.c.shutdown(nil)
+			if r := waitResult(t, results); r.Outcome != want {
+				t.Fatalf("stopped goal: %+v, want %s", r, want)
+			}
+		})
+	}
+}

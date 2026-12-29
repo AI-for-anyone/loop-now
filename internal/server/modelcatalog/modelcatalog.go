@@ -3,6 +3,7 @@
 package modelcatalog
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sort"
@@ -69,6 +70,9 @@ type Reader interface {
 	HasModel(string, string) bool
 	ResolveThinking(string, string, *string) (string, error)
 	SupportsImages(string, string) bool
+	// AwaitModel waits for a model that the catalog does not have while its runtime's first list is still to come, and
+	// reports whether it waited (see Registry).
+	AwaitModel(ctx context.Context, provider, modelID string) bool
 }
 
 // New builds a catalog from the given providers, sorted by id.
