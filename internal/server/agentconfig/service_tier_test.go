@@ -93,3 +93,78 @@ func TestServiceTierNormalNextRoundAndTaskFrozenCapture(t *testing.T) {
 		t.Fatal("default task did not freeze concrete medium", err)
 	}
 }
+
+// On the Codex CLI nothing chosen stays nil, in a regular round and in a task's snapshot (the CLI's own settings decide
+// then); a chosen speed is kept, and a task keeps the one it started with when the Agent's changes.
+func TestServiceTierCodexCLI(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.svc.Models = modelcatalog.New([]modelcatalog.Provider{modelcatalog.CodexProvider([]modelcatalog.CodexModel{{ID: "sol", Efforts: []string{"low"},
+		ServiceTiers: []modelcatalog.ServiceTier{{ID: "priority"}}, DefaultServiceTier: "priority"}})})
+	a, err := e.svc.CreateAgent(ctx, e.scope, "codex", "codex-cli", "sol", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.SetProjectManager(ctx, *a.ProjectID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	tasksSvc := tasks.New(e.st, e.svc, nil, tasks.Options{MaxSteps: 10, MaxEdges: 10, MaxVisits: 10, MaxRequest: 1 << 20}, e.svc.Logger)
+	// frozen starts a task and returns what reads the speed its step runs at.
+	frozen := func() func() *string {
+		t.Helper()
+		raw, err := tasksSvc.Create(ctx, auth.Principal{Kind: auth.KindAgent, ID: a.ID}, taskmodel.CreateInput{ActionID: uuid.New(), Title: "t", Request: map[string]any{},
+			Workflow: workflow.Definition{StartStepID: "work", Steps: []workflow.Step{{ID: "work", Title: "work", AgentID: a.ID, InputFields: []workflow.Field{}, OutputFields: []workflow.Field{}, Inputs: map[string]workflow.Source{}}}, Edges: []workflow.Edge{}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var detail taskmodel.Detail
+		if err := json.Unmarshal(raw, &detail); err != nil {
+			t.Fatal(err)
+		}
+		instances, err := e.st.TaskInstances(ctx, detail.Task.ID)
+		if err != nil || len(instances) != 1 {
+			t.Fatal(instances, err)
+		}
+		if _, err := e.st.Pool.Exec(ctx, `UPDATE task_instances SET prepared=true WHERE id=$1`, instances[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		return func() *string {
+			t.Helper()
+			snap, err := (&tasks.Source{Store: e.st}).ExecutionSnapshot(ctx, instances[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return snap.ServiceTier
+		}
+	}
+	regular := func() *string {
+		t.Helper()
+		snap, err := e.svc.ExecutionSnapshot(ctx, a.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap.ServiceTier
+	}
+	choose := func(tier *string) {
+		t.Helper()
+		if _, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{ServiceTierSet: true, ServiceTier: tier}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unchosen := frozen()
+	if got := regular(); got != nil {
+		t.Fatalf("nothing chosen: %s", *got)
+	}
+	choose(new("default"))
+	standard := frozen()
+	choose(new("priority"))
+	if got := regular(); got == nil || *got != "priority" {
+		t.Fatalf("the next round: %v", got)
+	}
+	if got := standard(); got == nil || *got != "default" {
+		t.Fatalf("a task keeps the speed it started with: %v", got)
+	}
+	if got := unchosen(); got != nil {
+		t.Fatalf("a task started with nothing chosen: %s", *got)
+	}
+}

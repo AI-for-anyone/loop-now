@@ -21,6 +21,19 @@ type Model struct {
 	ContextWindow        int      `json:"contextWindow"`
 	MaxTokens            int      `json:"maxTokens"`
 	Input                []string `json:"input"`
+	// ServiceTiers are the faster speeds the model has besides Standard (empty for a model with none);
+	// DefaultServiceTier is the one a message runs at when the Agent has none chosen, set together with them.
+	ServiceTiers       []ServiceTier `json:"serviceTiers,omitempty"`
+	DefaultServiceTier string        `json:"defaultServiceTier,omitempty"`
+}
+
+// StandardServiceTier is the speed every model has; the others are the ones its ServiceTiers list.
+const StandardServiceTier = "default"
+
+// ServiceTier is one of a model's faster speeds: its id (priority is Fast) and its CLI's own words for it, if any.
+type ServiceTier struct {
+	ID          string `json:"id"`
+	Description string `json:"description,omitempty"`
 }
 
 // Provider is one provider in the catalog.
@@ -112,6 +125,27 @@ func (c *Catalog) ResolveThinking(provider, modelID string, selected *string) (s
 		}
 	}
 	return "", &NotListedError{Provider: provider, ModelID: modelID}
+}
+
+// CheckServiceTier checks that the model can run at the speed tier: Standard, or one of its ServiceTiers. A model the
+// catalog does not have is a *NotListedError; a speed it does not have is an error that names the ones it has.
+func (c *Catalog) CheckServiceTier(provider, modelID, tier string) error {
+	if tier == StandardServiceTier {
+		return nil
+	}
+	if p, ok := c.Provider(provider); ok {
+		if i := slices.IndexFunc(p.Models, func(m Model) bool { return m.ID == modelID }); i >= 0 {
+			speeds := StandardServiceTier
+			for _, t := range p.Models[i].ServiceTiers {
+				if t.ID == tier {
+					return nil
+				}
+				speeds += ", " + t.ID
+			}
+			return fmt.Errorf("%s lists no speed %s for %s; it has: %s.", agentruntime.ForProvider(provider).Name, tier, modelID, speeds)
+		}
+	}
+	return &NotListedError{Provider: provider, ModelID: modelID}
 }
 
 // Provider looks up a provider by ID.

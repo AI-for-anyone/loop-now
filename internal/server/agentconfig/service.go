@@ -140,7 +140,7 @@ func (s *Service) CreateAgentWithSettings(ctx context.Context, scope store.Scope
 			return store.Agent{}, apperr.Invalid("thinkingLevel", err.Error())
 		}
 	}
-	if _, err := ResolveServiceTier(provider, tier); err != nil {
+	if err := s.checkServiceTier(provider, modelID, tier); err != nil {
 		return store.Agent{}, err
 	}
 	a, err := s.Store.CreateAgentWithSettings(ctx, scope, name, provider, modelID, prompt, level, tier, stored)
@@ -199,8 +199,11 @@ func (s *Service) UpdateAgent(ctx context.Context, id uuid.UUID, p AgentPatch) (
 			if err := validateSettings(a.ModelProvider, a.WorkingDirectory, a.PermissionMode); err != nil {
 				return err
 			}
-			if _, err := ResolveServiceTier(a.ModelProvider, a.ServiceTier); err != nil {
-				return err
+			// A speed the model's list lost since it was chosen does not stand in the way of another change.
+			if p.Provider != nil || p.ServiceTierSet {
+				if err := s.checkServiceTier(a.ModelProvider, a.ModelID, a.ServiceTier); err != nil {
+					return err
+				}
 			}
 			if a.ThinkingLevel != nil {
 				if _, err := s.Models.ResolveThinking(a.ModelProvider, a.ModelID, a.ThinkingLevel); err != nil {
