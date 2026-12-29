@@ -1,18 +1,13 @@
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { FrameIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
-import { config } from '@/config'
 import { t } from '@/i18n'
 import { useTheme } from '@/theme/store'
+import { drawingPictureURL } from './picture-url'
 
 type Drawing = Schemas['Drawing']
 
 const text = t.agentDrawings.card
-
-// The drawing as a picture. The server makes it from what the drawing holds now; the time of its last change is there so that an <img> asks
-// again.
-export const drawingPictureURL = (drawing: Pick<Drawing, 'id' | 'updatedAt'>, theme: 'light' | 'dark') =>
-  `${config.apiBase}/drawings/${encodeURIComponent(drawing.id)}/picture.svg?${new URLSearchParams({ theme, at: drawing.updatedAt }).toString()}`
 
 export interface DrawingCardProps {
   // What the reply calls it, for when it is not there any more.
