@@ -39,6 +39,7 @@ import { useTheme } from '@/theme/store'
 import { CommandPalette } from './CommandPalette'
 import { ConnectionBanner } from './ConnectionBanner'
 import { DemoBanner } from './DemoBanner'
+import { useOpenPlatformForPage } from './left-side/use-platform-fold'
 import { useWaiting } from './left-side/use-waiting'
 import { WaitingCard } from './left-side/WaitingCard'
 import { PhoneDrawer } from './PhoneDrawer'
@@ -234,6 +235,7 @@ function AppLayoutShell() {
   const windowButtons = useWindowButtons()
   const sliding = useSlide(sidebarCollapsed)
   const embedded = inMobileApp()
+  useOpenPlatformForPage(location.pathname)
   const phone = usePhoneShell()
   const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
   const openDrawer = useCallback(() => setDrawerAt(location.key), [location.key])

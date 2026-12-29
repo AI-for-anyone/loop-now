@@ -30,6 +30,8 @@ export const shell = {
     newProject: 'New project',
     expandProject: (name: string) => `Expand ${name}`,
     collapseProject: (name: string) => `Collapse ${name}`,
+    expandPlatform: 'Expand Platform Agents',
+    collapsePlatform: 'Collapse Platform Agents',
     projectAgents: (name: string) => `Agents in ${name}`,
     newAgentIn: (name: string) => `New Agent in ${name}`,
     newPlatformAgent: 'New platform Agent',

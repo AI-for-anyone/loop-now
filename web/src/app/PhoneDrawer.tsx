@@ -23,8 +23,10 @@ import { navAddClass, navGroupClass, navMenuContentClass, navMenuItemClass } fro
 import { PLATFORM, projectBase, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 import { ConnectionStatus } from './ConnectionStatus'
+import { PlatformMarks } from './left-side/PlatformSection'
 import { MoveItems } from './left-side/TreeParts'
 import { agentList, PROJECTS, useLeftTree, type SidebarReorder } from './left-side/use-left-tree'
+import { platformWaits, usePlatformFold } from './left-side/use-platform-fold'
 
 const text = t.shell
 
@@ -262,6 +264,7 @@ export function PhoneDrawer({
   const [creatingProject, setCreatingProject] = useState(false)
   const projectsHeadingId = useId()
   const platformHeadingId = useId()
+  const platformPanelId = useId()
   const keyword = search.trim().toLowerCase()
   const searching = keyword.length > 0
   const { pathname, here, reachable, projectList, expanded: persistedExpanded, toggleProject, projectAgents: projectAgentQueries, platform: platformAgentsQuery, platformAgents, activeRowRef, treeRef, reorder } = useLeftTree(projects, { searching, draggable: false })
@@ -358,6 +361,8 @@ export function PhoneDrawer({
     searching && !anySearchLoading && visibleProjects.length === 0 && shownPlatformAgents.length === 0 && foundTasks.length === 0
 
   const platformList = agentList(PLATFORM)
+  const { folded: platformFolded, toggle: togglePlatform } = usePlatformFold()
+  const platformOpen = searching || !platformFolded
 
   const offline = (!reachable && !projects) || (!projects && isUnreachable(projectsError))
 
@@ -461,46 +466,67 @@ export function PhoneDrawer({
             {/* Platform Agents group (separate from projects) */}
             {(!searching || shownPlatformAgents.length > 0) && (
               <section aria-labelledby={platformHeadingId} className="flex flex-col gap-0.5">
-                <div className={navGroupClass}>
-                  <h2 id={platformHeadingId} title={text.groups.platformAgents} className="min-w-0 truncate font-semibold">
-                    {text.groups.platformAgents}
-                  </h2>
+                {/* The whole heading folds and unfolds the group; a search shows its hits, folded or not. */}
+                <div className={cn(navGroupClass, 'relative mt-0 h-11 gap-1 rounded-ticket pl-[5px]', !searching && 'hover:bg-sidebar-hover')}>
                   <button
                     type="button"
-                    aria-label={text.tree.newPlatformAgent}
-                    title={text.tree.newPlatformAgent}
-                    disabled={!reachable}
-                    onClick={() => setCreatingAgent({ kind: 'platform' })}
-                    className={navAddClass}
-                  >
-                    <NavIcon name="plus" className="size-3 [stroke-width:3]" />
-                  </button>
+                    aria-expanded={platformOpen}
+                    aria-controls={platformOpen ? platformPanelId : undefined}
+                    aria-label={platformOpen ? text.tree.collapsePlatform : text.tree.expandPlatform}
+                    disabled={searching}
+                    onClick={togglePlatform}
+                    className="absolute inset-0 cursor-pointer rounded-ticket outline-none focus-visible:shadow-focus disabled:cursor-default"
+                  />
+                  {/* Turned, the arrow is painted over the button: a tap on it goes through to the button. */}
+                  <span aria-hidden="true" data-platform-arrow className="pointer-events-none inline-flex size-5 shrink-0 items-center justify-center">
+                    <ChevronRight className={cn('size-3.5 transition-transform duration-150', platformOpen && 'rotate-90')} strokeWidth={2} />
+                  </span>
+                  <h2 id={platformHeadingId} className="min-w-0 truncate font-semibold">
+                    {text.groups.platformAgents}
+                  </h2>
+                  <span className="ml-auto flex shrink-0 items-center gap-2">
+                    {!platformOpen && <PlatformMarks count={platformAgents.length} waits={platformWaits(pending?.questions)} />}
+                    <button
+                      type="button"
+                      aria-label={text.tree.newPlatformAgent}
+                      title={text.tree.newPlatformAgent}
+                      disabled={!reachable}
+                      onClick={() => setCreatingAgent({ kind: 'platform' })}
+                      className={cn(navAddClass, 'relative -mr-1.5 size-9')}
+                    >
+                      <NavIcon name="plus" className="size-3 [stroke-width:3]" />
+                    </button>
+                  </span>
                 </div>
 
-                {platformAgentsQuery.isPending && <p className="px-2.5 text-[13px] text-sidebar-muted">{t.common.loading}</p>}
-                {platformAgentsQuery.isError && <ErrorAlert error={platformAgentsQuery.error} className="text-[13px]" />}
-                {platformAgentsQuery.isSuccess && platformAgents.length === 0 && !searching && (
-                  <p className="px-2.5 text-[13px] text-sidebar-muted">{t.agents.empty}</p>
-                )}
-                {shownPlatformAgents.length > 0 && (
-                  <ul aria-labelledby={platformHeadingId} className="relative flex flex-col gap-0.5">
-                    {shownPlatformAgents.map((agent, index) => {
-                      const current = agent.id === here.platformAgentId
-                      return (
-                        <PhoneAgentRow
-                          key={agent.id}
-                          agent={agent}
-                          scope={{ kind: 'platform' }}
-                          current={current}
-                          pending={pendingByAgent.get(agent.id)}
-                          approval={approvals.has(agent.id)}
-                          onSelect={onClose}
-                          rowRef={current ? activeRowRef : undefined}
-                          menu={<MoveItems reorder={reorder} list={platformList} index={index} count={shownPlatformAgents.length} />}
-                        />
-                      )
-                    })}
-                  </ul>
+                {platformOpen && (
+                  <div id={platformPanelId} className="flex flex-col gap-0.5">
+                    {platformAgentsQuery.isPending && <p className="px-2.5 text-[13px] text-sidebar-muted">{t.common.loading}</p>}
+                    {platformAgentsQuery.isError && <ErrorAlert error={platformAgentsQuery.error} className="text-[13px]" />}
+                    {platformAgentsQuery.isSuccess && platformAgents.length === 0 && !searching && (
+                      <p className="px-2.5 text-[13px] text-sidebar-muted">{t.agents.empty}</p>
+                    )}
+                    {shownPlatformAgents.length > 0 && (
+                      <ul aria-labelledby={platformHeadingId} className="relative flex flex-col gap-0.5">
+                        {shownPlatformAgents.map((agent, index) => {
+                          const current = agent.id === here.platformAgentId
+                          return (
+                            <PhoneAgentRow
+                              key={agent.id}
+                              agent={agent}
+                              scope={{ kind: 'platform' }}
+                              current={current}
+                              pending={pendingByAgent.get(agent.id)}
+                              approval={approvals.has(agent.id)}
+                              onSelect={onClose}
+                              rowRef={current ? activeRowRef : undefined}
+                              menu={<MoveItems reorder={reorder} list={platformList} index={index} count={shownPlatformAgents.length} />}
+                            />
+                          )
+                        })}
+                      </ul>
+                    )}
+                  </div>
                 )}
               </section>
             )}
