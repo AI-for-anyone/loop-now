@@ -57,7 +57,9 @@ export type UpdateView = UpdateStatus & { automatic: boolean; canInstall: boolea
 export type InstallMode = 'auto' | 'notify'
 
 export const checkDelayMs = 10_000
-export const checkIntervalMs = 6 * 60 * 60_000
+export const checkIntervalMs = 60 * 60_000
+// How long an answer counts when the person comes back (checkOnReturn).
+export const recentAnswerMs = 10 * 60_000
 
 export const releasePage = (version: string) => `https://github.com/AI-for-anyone/loop-now/releases/tag/v${version}`
 
@@ -103,15 +105,16 @@ export function readSignature(bundle: string): Promise<CodeSignature | undefined
   })
 }
 
-// Updates from GitHub Releases, stable and pre-release: checks 10 seconds after start and then every 6 hours. In auto mode a new version
-// is offered, and downloads only when the person chooses "Download and Update" (download), or by itself in the background when the
-// person turned the switch for automatic updates on; it is then handed to Squirrel.Mac and installs only when the person chooses "Restart
-// and Update" (install) or when the app next quits, and the shell never restarts by itself. Nothing downloaded is dropped: with the
-// switch off, a version downloaded (or being downloaded) stays offered for "Restart and Update" when a newer one turns up (that one is
-// offered after the restart), and one downloaded on an earlier start is taken from electron-updater's cache without fetching it again
-// (cached). Turning the switch off stops the next downloads; one already under way finishes. An installed release never takes a
-// pre-release by itself (it only points to its download page). In notify mode, and when Squirrel.Mac refuses an update, the menu bar
-// points to the download page. No checks in development mode (the caller decides whether to call start).
+// Updates from GitHub Releases, stable and pre-release: checks 10 seconds after start, then every hour, and when the person comes back to
+// the app or the computer (checkOnReturn). In auto mode a new version is offered, and downloads only when the person chooses "Download and
+// Update" (download), or by itself in the background when the person turned the switch for automatic updates on; it is then handed to
+// Squirrel.Mac and installs only when the person chooses "Restart and Update" (install) or when the app next quits, and the shell never
+// restarts by itself. Nothing downloaded is dropped: with the switch off, a version downloaded (or being downloaded) stays offered for
+// "Restart and Update" when a newer one turns up (that one is offered after the restart), and one downloaded on an earlier start is taken
+// from electron-updater's cache without fetching it again (cached). Turning the switch off stops the next downloads; one already under way
+// finishes. An installed release never takes a pre-release by itself (it only points to its download page). In notify mode, and when
+// Squirrel.Mac refuses an update, the menu bar points to the download page. No checks in development mode (the caller decides whether to
+// call start).
 export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; installFailed: [version: string, err: Error] }> {
   status: UpdateStatus = { state: 'none' }
   private readonly timers: NodeJS.Timeout[] = []
@@ -128,6 +131,10 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
   private readonly cached: ((found: FoundVersion) => Promise<boolean>) | undefined
   // Whether a download was started in this run: electron-updater then goes by the download it holds in memory, not by its cache folder.
   private fetched = false
+  // Whether a check is running; undefined until the first one, 10 seconds after start.
+  private checking: boolean | undefined
+  // When a check last got an answer (Date.now).
+  private answeredAt = -Infinity
 
   // automatic: the switch, off unless given.
   constructor(
@@ -296,11 +303,27 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
   }
 
   async check(): Promise<void> {
+    this.checking = true
     try {
       await this.updater.checkForUpdates()
+      this.answeredAt = Date.now()
     } catch (err) {
       this.note(`Update check failed: ${(err as Error).message}`)
+    } finally {
+      this.checking = false
     }
+  }
+
+  // The person is back: a window of the app got the focus, or the computer woke or was unlocked. A version released meanwhile then shows up
+  // at once and not at the next hourly check. Nothing to do when a check got an answer in the last ten minutes (a failed one, such as
+  // offline right after waking, does not count), while a check is running or a version downloads, and before the first check. In auto mode
+  // a version that only points to its download page is left to the hourly check: every check hands one that Squirrel.Mac refused over
+  // again.
+  checkOnReturn(): void {
+    const { state } = this.status
+    if (this.checking !== false || state === 'downloading' || (state === 'available' && this.mode === 'auto')) return
+    if (Date.now() - this.answeredAt <= recentAnswerMs) return
+    void this.check()
   }
 }
 
