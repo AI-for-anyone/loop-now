@@ -241,6 +241,53 @@ func TestAFormerFileAndTheFileWritten(t *testing.T) {
 	}
 }
 
+// The program writes its first stroke in the moment before the file is replaced, and what it reads for its second one is
+// the new file, in which the first is missing. Both stay, whether it writes the second at once or after the first was
+// found.
+func TestAProgramReadsTheNewFileInTheMomentItIsReplaced(t *testing.T) {
+	for name, atOnce := range map[string]bool{"writes at once": true, "writes later": false} {
+		for how, save := range map[string]func(e *env, data []byte){
+			"in place": func(e *env, data []byte) { e.put("Plan", data) },
+			"by renaming": func(e *env, data []byte) {
+				write(e.t.(*testing.T), e.path("Plan")+".new", string(data))
+				if err := os.Rename(e.path("Plan")+".new", e.path("Plan")); err != nil {
+					e.t.Fatal(err)
+				}
+			},
+		} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				e := newEnv(t)
+				d := e.create(Input{Name: "Plan"})
+				e.apply(d.ID, Person(), el("old", 1, ""), el("gone", 1, ""))
+				e.wait(time.Minute) // the program has seen all this
+				p := e.openInPlace("Plan")
+				var second []byte
+				beforeReplace = func() {
+					beforeReplace = nil
+					save(e, p.with([]string{el("first", 1, "")}, "gone"))
+				}
+				afterReplace = func() {
+					afterReplace = nil
+					p.read = e.inFile("Plan")
+					second = p.with([]string{el("second", 1, "")})
+					if atOnce {
+						save(e, second)
+					}
+				}
+				defer func() { beforeReplace, afterReplace = nil, nil }()
+				e.apply(d.ID, Person(), el("stroke", 1, ""))
+				if !atOnce {
+					save(e, second)
+				}
+				if c := e.open(d.ID); c.states() != "first:1 gone:2x old:1 second:1 stroke:1" || e.inFile("Plan").states() != c.states() {
+					t.Errorf("the drawing: %s\nthe file:    %s", c.states(), e.inFile("Plan").states())
+				}
+				onlyFiles(t, e.dir, "Plan"+fileExt)
+			})
+		}
+	}
+}
+
 // A setting and a picture the program adds come along.
 func TestAFormerFileWithASettingAndAPicture(t *testing.T) {
 	t.Parallel()

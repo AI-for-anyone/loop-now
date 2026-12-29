@@ -23,8 +23,8 @@ const (
 )
 
 // former is a drawing's file that was replaced. It has no name any more, so nothing of it is left in the folder, whatever
-// happens to the server; but it is still open here, because a program that writes straight into a drawing's file may have
-// opened it just before. What that program writes is taken over like any change from outside.
+// happens to the server; but it is still open here, because another program may have written it just before, or have
+// opened it to write straight into it. What that program writes is taken over like any change from outside.
 type former struct {
 	file  *os.File
 	held  *scene    // what was in it when it was last looked at
