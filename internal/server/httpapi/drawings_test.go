@@ -332,13 +332,18 @@ func TestDrawingEvents(t *testing.T) {
 		t.Errorf("missed: %v", kinds)
 	}
 
-	// The project is deleted.
+	// The project is deleted: both streams say so, whichever comes first.
 	e.expect(204, "DELETE", "/projects/"+project.ID.String(), nil)
-	gone := until(t, again, own, drawings.EventRemoved)
-	if r := decode[drawings.Removed](t, gone[len(gone)-1].Data); r.DrawingID != d.ID || r.ProjectID != project.ID {
-		t.Errorf("%+v", r)
+	for gone := map[string]bool{}; !gone[own] || !gone["drawings"]; {
+		ev := again()
+		if ev.Event != drawings.EventRemoved {
+			continue
+		}
+		if r := decode[drawings.Removed](t, ev.Data); r.DrawingID != d.ID || r.ProjectID != project.ID {
+			t.Errorf("%s: %+v", ev.Stream, r)
+		}
+		gone[ev.Stream] = true
 	}
-	until(t, again, "drawings", drawings.EventRemoved)
 	e.expect(404, "GET", path, nil)
 }
 
