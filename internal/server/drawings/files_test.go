@@ -29,7 +29,7 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
-func text(t *testing.T, path string) string {
+func text(t testing.TB, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)
 	if err != nil {

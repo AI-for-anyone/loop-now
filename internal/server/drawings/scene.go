@@ -46,6 +46,22 @@ func (sc *scene) clone() *scene {
 	return &scene{elements: maps.Clone(sc.elements), appState: maps.Clone(sc.appState), pictures: maps.Clone(sc.pictures)}
 }
 
+// visible returns the scene without what was deleted, and without the pictures nothing shows.
+func (sc *scene) visible() *scene {
+	out, shown := sc.clone(), sc.shown()
+	for id, e := range out.elements {
+		if e.deleted {
+			delete(out.elements, id)
+		}
+	}
+	for id := range out.pictures {
+		if !shown[id] {
+			delete(out.pictures, id)
+		}
+	}
+	return out
+}
+
 // live counts the elements that are not deleted.
 func (sc *scene) live() int {
 	n := 0
@@ -78,6 +94,14 @@ func raws(list []*element) []json.RawMessage {
 	out := make([]json.RawMessage, len(list))
 	for i, e := range list {
 		out[i] = e.raw
+	}
+	return out
+}
+
+func ids(list []*element) []string {
+	out := make([]string, len(list))
+	for i, e := range list {
+		out[i] = e.id
 	}
 	return out
 }

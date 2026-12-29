@@ -35,14 +35,6 @@ func mustParse(t *testing.T, data []byte) *scene {
 	return sc
 }
 
-func ids(list []*element) []string {
-	out := []string{}
-	for _, e := range list {
-		out = append(out, e.id)
-	}
-	return out
-}
-
 // field reads one field of an element's JSON.
 func field(t *testing.T, e *element, name string) any {
 	t.Helper()
