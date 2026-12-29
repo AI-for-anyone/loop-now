@@ -108,34 +108,35 @@ function MeterBar({ pct, level, height }: { pct: number; level: QuotaLevel; heig
 const OPENED_KEY = 'loop-now.quota-opened'
 
 // Every limit of every CLI sits in these columns, so all bars start at the same place, are as long as each other, and stay there when a CLI is
-// opened. On a narrow card a limit takes two rows: its name and figure, then its bar and when it resets.
+// opened. On a narrow card a limit takes two rows: its name and figure, then its bar and when it resets. The name is never cut there: a mark
+// that does not fit beside it goes under the figure. The one-row layout needs 596px beside the bar, so it starts where the bar has room.
 const COLUMNS =
-  'flex flex-col gap-1.5 @[620px]:grid @[620px]:grid-cols-[11.5rem_12.5rem_minmax(0,1fr)_8.5rem_1.75rem] @[620px]:items-center @[620px]:gap-x-3'
+  'flex flex-col gap-1.5 @[780px]:grid @[780px]:grid-cols-[11.5rem_12.5rem_minmax(0,1fr)_8.5rem_1.75rem] @[780px]:items-center @[780px]:gap-x-3'
 
 // head: the line of the CLI itself, with its name beside the figure on a narrow card too.
 function LimitLine({ name, window, nowMs, head = false, action }: { name: ReactNode; window: RuntimeQuotaWindow; nowMs: number; head?: boolean; action?: ReactNode }) {
   const pct = formatQuotaPercent(window.remainingPercent)
   const level = quotaLevel(window.remainingPercent)
   return (
-    <div className={cn(COLUMNS, head && '@[620px]:min-h-7')}>
-      <div className={cn('@[620px]:contents', head ? 'flex min-h-7 items-center gap-2' : 'flex flex-col gap-1.5')}>
-        {name && <div className="min-w-0 flex-1">{name}</div>}
+    <div className={cn(COLUMNS, head && '@[780px]:min-h-7')}>
+      <div className={cn('@[780px]:contents', head ? 'flex min-h-7 items-center gap-2' : 'flex flex-col gap-1.5')}>
+        {name && <div className="min-w-0 shrink-0">{name}</div>}
         <div
           className={cn(
-            'flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] tabular-nums @[620px]:col-start-2 @[620px]:justify-start @[620px]:pl-0',
-            head ? 'justify-end' : 'pl-7',
+            'flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] tabular-nums @[780px]:col-start-2 @[780px]:justify-start @[780px]:pl-0',
+            head ? 'min-w-0 flex-1 justify-end' : 'pl-7',
           )}
         >
-          <span className={cn(head ? 'font-semibold' : 'font-medium', level === 'ok' ? (head ? 'text-ink' : 'text-ink-700') : levelText[level])}>{windowLabel(window)}</span>
+          <span className={cn('whitespace-nowrap', head ? 'font-semibold' : 'font-medium', level === 'ok' ? (head ? 'text-ink' : 'text-ink-700') : levelText[level])}>{windowLabel(window)}</span>
           <StatusStamp level={level} />
         </div>
-        {head && <div className="size-7 shrink-0 @[620px]:col-start-5 @[620px]:row-start-1">{action}</div>}
+        {head && <div className="size-7 shrink-0 @[780px]:col-start-5 @[780px]:row-start-1">{action}</div>}
       </div>
-      <div className="flex items-center gap-2 pl-7 @[620px]:contents">
-        <div className="min-w-0 flex-1 @[620px]:col-start-3 @[620px]:row-start-1">
+      <div className="flex items-center gap-2 pl-7 @[780px]:contents">
+        <div className="min-w-0 flex-1 @[780px]:col-start-3 @[780px]:row-start-1">
           <MeterBar pct={pct} level={level} height={head ? 'h-2' : 'h-1.5'} />
         </div>
-        <span className="min-h-4 w-[7.75rem] shrink-0 text-right text-[12px] whitespace-nowrap text-ink-500 tabular-nums @[620px]:col-start-4 @[620px]:row-start-1 @[620px]:w-auto">
+        <span className="min-h-4 w-[7.75rem] shrink-0 text-right text-[12px] whitespace-nowrap text-ink-500 tabular-nums @[780px]:col-start-4 @[780px]:row-start-1 @[780px]:w-auto">
           {formatReset(window.resetsAt, window.period, nowMs)}
         </span>
       </div>
@@ -144,7 +145,7 @@ function LimitLine({ name, window, nowMs, head = false, action }: { name: ReactN
 }
 
 // Small type under a limit, starting where its figure starts.
-const UNDER = 'pl-7 @[620px]:pl-[12.25rem]'
+const UNDER = 'pl-7 @[780px]:pl-[12.25rem]'
 
 // What a folded limit is called on the folded line: a week goes by the models it covers, any other by its period too.
 function foldedName(window: RuntimeQuotaWindow): string {
@@ -213,7 +214,7 @@ function QuotaEntry({ def, fold, open, onToggle, nowMs }: { def: RuntimeDefiniti
             const own = group.scope === head.scope
             const detail = group.detail && <p className={cn(UNDER, 'text-[11.5px] leading-snug [overflow-wrap:anywhere] text-ink-500')}>{group.detail}</p>
             return (
-              <div key={group.scope ?? '__all__'} className="flex flex-col gap-2.5 @[620px]:gap-2">
+              <div key={group.scope ?? '__all__'} className="flex flex-col gap-2.5 @[780px]:gap-2">
                 {own && detail}
                 {group.windows.map((window, i) => (
                   <LimitLine
