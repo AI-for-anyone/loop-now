@@ -125,7 +125,10 @@ describe('Delete project', () => {
     const danger = await card('Delete project')
     await user.click(within(danger).getByRole('button', { name: 'Delete this project' }))
     const confirm = await screen.findByRole('alertdialog', { name: 'Delete project "model-access"?' })
-    expect(confirm).toHaveTextContent('This also deletes the project\'s 2 Agents and its shared accounts and credentials')
+    expect(confirm).toHaveTextContent("This can't be undone.")
+    expect(confirm).toHaveTextContent("The project's 2 Agents, their chats and built-in folders, and the project's shared accounts and credentials will be deleted.")
+    expect(confirm).toHaveTextContent('Your local folders, past task records, sent messages, and usage stats will be kept.')
+    expect(confirm).toHaveTextContent('You can reuse the project name.')
     await user.click(within(confirm).getByRole('button', { name: 'Delete project' }))
 
     const alert = await within(danger).findByRole('alert')
