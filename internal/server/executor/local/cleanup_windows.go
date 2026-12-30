@@ -17,8 +17,7 @@ import (
 // releaseHome is anchored at the configured work root. Windows has no openat:
 // every directory on the way is opened through os.Root (which refuses symlinks
 // and junctions anywhere in the path) and its owner is checked on the opened
-// handle before anything beneath it is removed. Workspace and sessions are
-// never traversed.
+// handle before anything beneath it is removed.
 func releaseHome(workRoot string, id uuid.UUID) error {
 	if !filepath.IsAbs(workRoot) || filepath.Clean(workRoot) != workRoot || workRoot == string(filepath.Separator) || id == uuid.Nil {
 		return errors.New("invalid execution cleanup root")
@@ -42,18 +41,7 @@ func releaseHome(workRoot string, id uuid.UUID) error {
 		return err
 	}
 	defer agents.Close()
-	runtime, err := ownedDirectoryAt(agents, id.String())
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer runtime.Close()
-	if err = runtime.Remove("pi.pid"); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove execution pid file: %w", err)
-	}
-	return removeOwnedDirectoryAt(runtime, "home")
+	return removeOwnedDirectoryAt(agents, id.String())
 }
 
 func checkDirectoryOwner(dir *os.Root) error {

@@ -108,9 +108,9 @@ func (s *Store) RenameProject(ctx context.Context, id uuid.UUID, name string) (P
 // DeleteProject soft-deletes a project and returns the Agents deleted with it.
 // Returns agent_not_idle (details lists those Agents) when any non-deleted Agent has a run in progress or queued
 // messages.
-// Once that passes: deletes the encrypted credentials of these Agents, soft-deletes the Agents and the project, and
+// Once that passes: removes the Agents' credentials and private data, marks the Agents and project deleted, and
 // clears the Manager. The default project cannot be deleted.
-// The caller stops the Pi processes and deletes the credential files after commit.
+// The caller stops the processes and removes built-in Agent folders after commit.
 func (s *Store) DeleteProject(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	var ids []uuid.UUID
 	err := s.inTx(ctx, func(tx *db.Tx) error {
@@ -191,6 +191,9 @@ func (s *Store) DeleteProject(ctx context.Context, id uuid.UUID) ([]uuid.UUID, e
 			}
 			for _, agentID := range ids {
 				if err := s.CancelSleepsTx(ctx, tx, nil, agentID, "owner_deleted"); err != nil {
+					return err
+				}
+				if err := purgeDeletedAgentDataTx(ctx, tx, agentID); err != nil {
 					return err
 				}
 			}

@@ -40,6 +40,7 @@ type Source interface {
 	RecordSessionFile(ctx context.Context, agentID uuid.UUID, runtime, path string) error
 	MarkSessionMissing(ctx context.Context, agentID uuid.UUID, runID *uuid.UUID) error
 	DeletedAgentIDs(ctx context.Context) ([]uuid.UUID, error)
+	LocalDirectoryPaths(ctx context.Context) ([]string, error)
 }
 
 // Options are the local executor's parameters, all taken from the config and the startup checks.
@@ -1477,8 +1478,7 @@ func (e *Executor) abort(r *run, p *proc) {
 	e.stop(p, stopCause{})
 }
 
-// Release implements executor.Executor: it stops the process and deletes the separate HOME (the workspace and the
-// session files are kept).
+// Release stops the process, cleans up runtime sessions and removes the Agent's built-in folder.
 func (e *Executor) Release(ctx context.Context, agentID uuid.UUID) error {
 	free, err := e.reserveMaintenance(ctx, agentID)
 	if err != nil {
@@ -1494,6 +1494,17 @@ func (e *Executor) Release(ctx context.Context, agentID uuid.UUID) error {
 	}
 	if e.o.BrowserRelease != nil {
 		e.o.BrowserRelease(agentID)
+	}
+	owners, err := e.localFolderOwners(ctx)
+	if err != nil {
+		return err
+	}
+	if owners[agentID] {
+		e.log.Warn("keeping an Agent folder that contains a local directory", "agentId", agentID)
+		return nil
+	}
+	if err := checkCleanupPath(e.dirs(agentID)); err != nil {
+		return err
 	}
 	// Remove the subscription account links an earlier version made first, so deleting the directory afterwards cannot
 	// follow one.
@@ -1657,7 +1668,7 @@ func (e *Executor) removeProcPidFile(p *proc) {
 }
 
 // CleanupStale runs at server startup: it ends Pi processes left over from the previous run that are still alive, and
-// deletes the separate HOME of deleted Agents.
+// removes the built-in folders of deleted Agents.
 func (e *Executor) CleanupStale(ctx context.Context) error {
 	return e.CleanupStaleExceptPending(ctx, nil)
 }
@@ -1675,9 +1686,14 @@ func (e *Executor) CleanupStaleExceptPending(ctx context.Context, pending []Pend
 			protected[id] = true
 		}
 	}
+	owners, err := e.localFolderOwners(ctx)
+	if err != nil {
+		return err
+	}
 	matches, _ := filepath.Glob(filepath.Join(e.o.WorkRoot, "agents", "*", "pi.pid"))
 	for _, f := range matches {
-		if id, err := uuid.Parse(filepath.Base(filepath.Dir(f))); err == nil && protected[id] {
+		id, err := uuid.Parse(filepath.Base(filepath.Dir(f)))
+		if err != nil || protected[id] || owners[id] || checkCleanupPath(e.dirs(id)) != nil {
 			continue
 		}
 		b, err := os.ReadFile(f)
@@ -1707,8 +1723,24 @@ func (e *Executor) CleanupStaleExceptPending(ctx context.Context, pending []Pend
 		if protected[id] {
 			continue
 		}
-		_ = clearProviderLinks(e.dirs(id))
-		_ = os.RemoveAll(e.dirs(id).home)
+		if owners[id] {
+			e.log.Warn("keeping an Agent folder that contains a local directory", "agentId", id)
+			continue
+		}
+		d := e.dirs(id)
+		if _, err := os.Lstat(d.root); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		err := checkCleanupPath(d)
+		if err == nil {
+			err = clearProviderLinks(d)
+		}
+		if err == nil {
+			err = releaseHome(e.o.WorkRoot, id)
+		}
+		if err != nil {
+			e.log.Warn("failed to clean up a deleted Agent folder", "agentId", id, "err", err)
+		}
 	}
 	return nil
 }

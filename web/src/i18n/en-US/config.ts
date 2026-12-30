@@ -152,9 +152,9 @@ export const config = {
     action: 'Delete this Agent',
     notIdle: 'An Agent can only be deleted while idle: wait for its reply and queued messages to finish.',
     confirmTitle: (name: string) => `Delete Agent "${name}"?`,
-    confirmBody: 'Once deleted, the Agent is hidden from the list; its conversation history is kept for reference; its credentials are deleted.',
+    confirmBody: "This can't be undone. Your chat with this Agent, its built-in folder, and its credentials will be deleted. Its sent messages and usage stats will be kept.",
     projectConfirmBody:
-      "Once deleted, the Agent is hidden from the list; its conversation history is kept for reference; its account references and private credential cache are cleared. The project's shared accounts are kept.",
+      "This can't be undone. Your chat with this Agent and its built-in folder will be deleted. The project's shared accounts, along with its past task records, sent messages, and usage stats, will be kept.",
     managerNote: "It's the project Manager, so the project will no longer have a Manager.",
   },
 } satisfies Messages['config']

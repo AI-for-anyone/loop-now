@@ -130,17 +130,17 @@ export const projects = {
     danger: {
       title: 'Delete project',
       notes: [
-        "The project and its Agents are hidden from the list, and the project's shared accounts and credentials are deleted.",
-        'Working folders, sessions, and conversation history are kept.',
-        'After deletion, the project name can be reused.',
-        'A project can only be deleted when all its Agents are idle and it has no unfinished tasks, including sleeping ones.',
+        "This can't be undone. Deleting the project also deletes its Agents, their chats and built-in folders, and the project's shared accounts and credentials.",
+        'Your local folders, past task records, sent messages, and usage stats will be kept.',
+        'You can reuse the project name.',
+        'All Agents must be idle and all tasks must have ended, including sleeping tasks.',
       ],
       action: 'Delete this project',
       confirmTitle: (name: string) => `Delete project "${name}"?`,
       confirmBody: (count: number) =>
         count > 0
-          ? `This also deletes the project's ${agentCount(count)} and its shared accounts and credentials. Working folders, sessions, and conversation history are kept; the project name can be reused.`
-          : "The project has no Agents. Its shared accounts and credentials are deleted; working folders, sessions, and conversation history are kept. The project name can be reused.",
+          ? `This can't be undone. The project's ${agentCount(count)}, their chats and built-in folders, and the project's shared accounts and credentials will be deleted. Your local folders, past task records, sent messages, and usage stats will be kept. You can reuse the project name.`
+          : "This can't be undone. This project has no Agents. Its shared accounts and credentials will be deleted. Your local folders, past task records, sent messages, and usage stats will be kept. You can reuse the project name.",
       confirm: 'Delete project',
       notIdleTitle: "Some Agents in the project aren't idle, so the project wasn't deleted.",
       notIdleBody: "Wait for these Agents' replies and queued messages to finish, then delete the project:",

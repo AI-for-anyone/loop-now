@@ -386,7 +386,7 @@ func (s *Store) AgentBusy(ctx context.Context, id uuid.UUID) (bool, error) {
 	return busy, err
 }
 
-// SoftDeleteAgent soft-deletes an idle Agent: sets deleted_at and deletes its encrypted credentials.
+// SoftDeleteAgent marks an idle Agent deleted and removes its credentials, chats and private files.
 // Returns agent_not_idle when it has a run in progress or queued messages.
 func (s *Store) SoftDeleteAgent(ctx context.Context, id uuid.UUID) error {
 	return s.inTx(ctx, func(tx *db.Tx) error {
@@ -414,6 +414,9 @@ func (s *Store) SoftDeleteAgent(ctx context.Context, id uuid.UUID) error {
 			return err
 		}
 		if err := s.CancelSleepsTx(ctx, tx, nil, id, "owner_deleted"); err != nil {
+			return err
+		}
+		if err := purgeDeletedAgentDataTx(ctx, tx, id); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE agents SET deleted_at = $2, updated_at = $2 WHERE id = $1`, id, tx.Now())
@@ -561,7 +564,7 @@ func (s *Store) ResumeSession(ctx context.Context, agentID uuid.UUID, expectedFi
 	return sess, err
 }
 
-// DeletedAgentIDs returns the soft-deleted Agents, so the executor can clean up their separate HOME at startup.
+// DeletedAgentIDs returns the soft-deleted Agents, so the executor can remove their built-in folders at startup.
 func (s *Store) DeletedAgentIDs(ctx context.Context) ([]uuid.UUID, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT id FROM agents WHERE deleted_at IS NOT NULL`)
 	if err != nil {

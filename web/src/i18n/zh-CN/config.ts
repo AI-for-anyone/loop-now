@@ -148,8 +148,8 @@ export const config = {
     action: '删除这个 Agent',
     notIdle: '只有在 Agent 空闲时才能删除：需要等回复和排队消息处理完。',
     confirmTitle: (name: string) => `删除 Agent「${name}」？`,
-    confirmBody: '删除后：Agent 从列表中隐藏；对话历史保留备查；它的凭证将被删除。',
-    projectConfirmBody: '删除后：Agent 从列表中隐藏；对话历史保留备查；解除账号引用并清理独立凭证缓存，项目共享账号保留。',
+    confirmBody: '删掉后不能恢复。你和它的聊天记录、它的独立文件夹和登录凭证都会一起删掉；它以前发过的消息和花费统计会保留。',
+    projectConfirmBody: '删掉后不能恢复。你和它的聊天记录、它的独立文件夹都会一起删掉；项目共享的登录账号，以及它以前做过的任务记录、发过的消息和花费统计会保留。',
     managerNote: '它担任项目 Manager，该项目的 Manager 将同时被取消。',
   },
 } as const

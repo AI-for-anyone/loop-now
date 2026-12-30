@@ -1679,9 +1679,9 @@ export interface paths {
         /**
          * Soft delete a project
          * @description Requires every non-deleted Agent in the project to be idle (no reply in progress and no queued messages), otherwise
-         *     returns 409 `agent_not_idle` with details of type ProjectNotIdleDetails. After deletion, the project and its Agents are
-         *     handled as in "Delete Agent" (Pi is stopped and the credential ciphertext and credential files are deleted, while the
-         *     working folder, session files and conversation history are kept), the Manager is cleared, and the name can be reused.
+         *     returns 409 `agent_not_idle` with details of type ProjectNotIdleDetails. Deletes each Agent as in "Delete Agent",
+         *     including its chats and built-in folder. Removes the project's shared accounts and credentials and clears the
+         *     Manager. Local folders, past task records, Inbox messages and usage totals are kept. The name can be reused.
          *     The default project cannot be deleted; that returns 422 `validation_failed` (field `projectId`).
          */
         delete: operations["deleteProject"];
@@ -1859,7 +1859,11 @@ export interface paths {
         get: operations["getAgent"];
         put?: never;
         post?: never;
-        /** Soft delete an idle Agent */
+        /**
+         * Delete an idle Agent
+         * @description Removes the Agent's chats, built-in folder and private credentials. Keeps local working folders, project
+         *     accounts, task records, Inbox messages and historical usage. The Agent's identity remains for these records.
+         */
         delete: operations["deleteAgent"];
         options?: never;
         head?: never;
@@ -3854,8 +3858,9 @@ export interface paths {
         };
         /**
          * Stats page report for a time window covering tokens, trigger sources, wakes, context, questions, waiting, outcomes, tools, processes and concurrency; can be filtered by project or platform
-         * @description A read-only summary of existing records, excluding deleted Agents (including Agents in deleted projects). The
-         *     time window is [from, to), cut by bucket into consecutive buckets: the first bucket starts at from, each bucket
+         * @description Token totals, time series, cache hit rate, model totals and trigger sources include historical usage by deleted
+         *     Agents, including those in deleted projects. Other metrics and Agent lists exclude deleted Agents.
+         *     The time window is [from, to), cut by bucket into consecutive buckets: the first bucket starts at from, each bucket
          *     is 1 hour or 24 hours, and the last bucket ends at to. What places a record in the window and in a bucket: usage
          *     by its record time; runs (regular runs and task turns) by their enqueue time (when the message was sent or the
          *     wake came due); questions by when they were sent. Every `series` has the same length as `buckets`, and their
@@ -8888,7 +8893,8 @@ export interface components {
          *     background work ended, origin background), inbox_reminder (Inbox reminders), sleep_wake (scheduled wakes); task
          *     turns go by their origin: console_node counts toward console, inbox_reminder toward inboxReminder,
          *     sleep_wake toward sleepWake, task_node toward task; usage that belongs to no run (for example cache warming
-         *     between two turns) counts toward other. The five fields sum to tokens.totals.total.
+         *     between two turns, or chat usage after the Agent is deleted) counts toward other. The five fields sum to
+         *     tokens.totals.total.
          */
         StatsOriginTokens: {
             console: number;

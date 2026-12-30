@@ -289,3 +289,8 @@ func (s *Service) MarkSessionMissing(ctx context.Context, agentID uuid.UUID, run
 func (s *Service) DeletedAgentIDs(ctx context.Context) ([]uuid.UUID, error) {
 	return s.Store.DeletedAgentIDs(ctx)
 }
+
+// LocalDirectoryPaths lists folders that must survive Agent cleanup.
+func (s *Service) LocalDirectoryPaths(ctx context.Context) ([]string, error) {
+	return s.Store.LocalDirectoryPaths(ctx)
+}

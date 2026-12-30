@@ -188,9 +188,9 @@ func TestDeleteAgent(t *testing.T) {
 		t.Fatalf("should be treated as missing after deletion: %v", err)
 	}
 	var creds, runs int
-	_ = e.st.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM agent_credentials WHERE agent_id = $1), (SELECT count(*) FROM runs WHERE agent_id = $1)`, a.ID).Scan(&creds, &runs)
-	if creds != 0 || runs != 1 {
-		t.Fatalf("should delete the credential secrets and keep the run records: creds=%d runs=%d", creds, runs)
+	err := e.st.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM agent_credentials WHERE agent_id = $1), (SELECT count(*) FROM runs WHERE agent_id = $1)`, a.ID).Scan(&creds, &runs)
+	if err != nil || creds != 0 || runs != 0 {
+		t.Fatalf("should delete the credentials and chat runs: creds=%d runs=%d err=%v", creds, runs, err)
 	}
 	if len(e.releaser.released) != 1 || e.releaser.released[0] != a.ID {
 		t.Fatal("deletion should tell the executor to release")

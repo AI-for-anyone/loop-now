@@ -237,8 +237,8 @@ func (e *Executor) ClaudeProjectsDir(ctx context.Context) string {
 
 // purgeClaude cleans up the data Claude Code left for this workspace when an Agent is deleted or a task instance is
 // retired (both via Release). It only acts when claude created a session record directory for it: it first copies the
-// session records in that directory into the Agent's own sessions/claude (the platform's archive, kept just like Pi's
-// session files), then runs claude purge <workspace> -y. The target can only be a workspace under the platform's work
+// session records in that directory into the Agent's own sessions/claude (removed with the built-in folder),
+// then runs claude purge <workspace> -y. The target can only be a workspace under the platform's work
 // root that belongs to this Agent; any failing step is only logged.
 func (e *Executor) purgeClaude(ctx context.Context, agentID uuid.UUID) {
 	if e.o.RealHome == nil || e.claude == nil || e.log == nil {
@@ -268,7 +268,7 @@ func (e *Executor) purgeClaude(ctx context.Context, agentID uuid.UUID) {
 			continue
 		}
 		found = true
-		if err := archiveClaudeTranscripts(projectDir, filepath.Join(d.sessions, "claude")); err != nil {
+		if err := archiveClaudeTranscripts(projectDir, d); err != nil {
 			log.Warn("failed to archive the Claude Code session transcript; not cleaning up its data", "err", err)
 			return
 		}
@@ -321,8 +321,14 @@ func (e *Executor) purgeClaudeWorkspace(ctx context.Context, bin string, env []s
 }
 
 // archiveClaudeTranscripts copies the session records claude left for this workspace (the <session ID>.jsonl regular
-// files at the top level of the directory) to dst.
-func archiveClaudeTranscripts(projectDir, dst string) error {
+// files at the top level of the directory) into the Agent folder. A link there must never redirect writes outside it.
+func archiveClaudeTranscripts(projectDir string, d agentDirs) error {
+	agent, err := os.OpenRoot(d.root)
+	if err != nil {
+		return err
+	}
+	defer agent.Close()
+	dst := filepath.Join("sessions", "claude")
 	root, err := os.OpenRoot(projectDir)
 	if err != nil {
 		return err
@@ -341,10 +347,10 @@ func archiveClaudeTranscripts(projectDir, dst string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(dst, 0o700); err != nil {
+		if err := agent.MkdirAll(dst, 0o700); err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(dst, name), data, 0o600); err != nil {
+		if err := agent.WriteFile(filepath.Join(dst, name), data, 0o600); err != nil {
 			return err
 		}
 	}

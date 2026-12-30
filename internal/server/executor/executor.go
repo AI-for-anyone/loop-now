@@ -396,7 +396,7 @@ type Executor interface {
 	// the Agent has no current run, or the current run is not runID, it does nothing: a late interrupt must not land on
 	// the next run.
 	Interrupt(ctx context.Context, agentID, runID uuid.UUID) error
-	// Release stops the process and deletes the separate HOME (called when an Agent is deleted).
+	// Release stops the process and removes the built-in folder of a deleted Agent or retired task instance.
 	Release(ctx context.Context, agentID uuid.UUID) error
 	// Process returns the Agent's process state, with the PID and start time while the process is alive.
 	Process(agentID uuid.UUID) ProcessInfo

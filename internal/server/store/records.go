@@ -129,9 +129,11 @@ func (s *Store) insertEvent(ctx context.Context, q execer, ev LifecycleEvent) er
 		return err
 	}
 	// Events of a platform reminder turn record the Inbox message that created it (runs.trigger_inbox_message_id);
-	// empty for a regular conversation.
+	// empty for a regular conversation. The executor stops an idle process after deletion commits. Do not
+	// recreate private history when that final stop event arrives.
 	_, err = q.Exec(ctx, `INSERT INTO lifecycle_events (id, at, agent_id, run_id, type, data, instance_id, inbox_message_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT trigger_inbox_message_id FROM runs WHERE id = $4))`,
+		SELECT $1, $2, $3, $4, $5, $6, $7, (SELECT trigger_inbox_message_id FROM runs WHERE id = $4)
+		WHERE NOT EXISTS (SELECT 1 FROM agents WHERE id = $3 AND deleted_at IS NOT NULL)`,
 		ev.ID, ev.At, ev.AgentID, ev.RunID, ev.Type, json.RawMessage(b), s.InstanceID)
 	return err
 }

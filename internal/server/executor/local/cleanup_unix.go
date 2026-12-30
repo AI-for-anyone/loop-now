@@ -13,7 +13,7 @@ import (
 )
 
 // releaseHome is anchored at the configured work root. No managed path is
-// resolved through a symlink; workspace and sessions are never traversed.
+// resolved through a symlink. All files under the Agent folder go with it.
 func releaseHome(workRoot string, id uuid.UUID) error {
 	if !filepath.IsAbs(workRoot) || filepath.Clean(workRoot) != workRoot || workRoot == string(filepath.Separator) || id == uuid.Nil {
 		return errors.New("invalid execution cleanup root")
@@ -39,18 +39,7 @@ func releaseHome(workRoot string, id uuid.UUID) error {
 		return err
 	}
 	defer agents.Close()
-	runtime, err := ownedDirectoryAt(int(agents.Fd()), id.String(), uid)
-	if errors.Is(err, unix.ENOENT) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer runtime.Close()
-	if err = unix.Unlinkat(int(runtime.Fd()), "pi.pid", 0); err != nil && !errors.Is(err, unix.ENOENT) {
-		return fmt.Errorf("remove execution pid file: %w", err)
-	}
-	return removeOwnedDirectoryAt(int(runtime.Fd()), "home", uid)
+	return removeOwnedDirectoryAt(int(agents.Fd()), id.String(), uid)
 }
 
 func checkDirectoryOwner(fd int, uid uint32) error {

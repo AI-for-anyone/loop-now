@@ -572,6 +572,9 @@ func TestClaudePurgeOnRelease(t *testing.T) {
 	h.src.mu.Lock()
 	transcript := h.src.recorded[id]
 	h.src.mu.Unlock()
+	if b, err := os.ReadFile(transcript); err != nil || len(b) == 0 {
+		t.Fatalf("missing test transcript: %v", err)
+	}
 	pi := h.agent(nil)
 	if res, _ := h.exec(pi, "pi"); res.Outcome != executor.OutcomeCompleted {
 		t.Fatalf("Pi: %+v", res)
@@ -588,9 +591,8 @@ func TestClaudePurgeOnRelease(t *testing.T) {
 	if got := h.purgeLog(); len(got) != 1 || got[0] != "purge "+d.workspace+" -y" {
 		t.Fatalf("purge calls: %v (workspace %s)", got, d.workspace)
 	}
-	want, _ := os.ReadFile(transcript)
-	if got, err := os.ReadFile(filepath.Join(d.sessions, "claude", filepath.Base(transcript))); err != nil || !bytes.Equal(got, want) || len(want) == 0 {
-		t.Fatalf("the session transcript should be archived before the purge: %v", err)
+	if _, err := os.Lstat(d.root); !os.IsNotExist(err) {
+		t.Fatalf("the temporary transcript copy should go with the Agent folder: %v", err)
 	}
 	bin := fakeclaudebin.Path(t)
 	env := h.e.claudeHelperEnv(context.Background(), h.realHome)

@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/db"
 )
 
 // LocalModeSettings are the four global switches of "本机模式" ("Local mode") in the personal edition.
@@ -133,4 +134,15 @@ func (s *Store) ProjectWithLocalDirectory(ctx context.Context, path string) (*uu
 		return nil, err
 	}
 	return &id, nil
+}
+
+// LocalDirectoryPaths includes deleted Agents and projects: their local directories still belong to the user.
+func (s *Store) LocalDirectoryPaths(ctx context.Context) ([]string, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT working_directory FROM agents WHERE working_directory IS NOT NULL
+        UNION SELECT json_extract(j.value, '$.path') FROM project_local_directories d, json_each(d.directories) j
+        UNION SELECT json_extract(j.value, '$.path') FROM agent_local_directories d, json_each(d.directories) j`)
+	if err != nil {
+		return nil, err
+	}
+	return db.CollectRows(rows, db.RowTo[string])
 }

@@ -280,3 +280,36 @@ func TestBackupBeforeMigrating(t *testing.T) {
 		t.Fatalf("nothing pending, no backup: %q %v", path, err)
 	}
 }
+
+func TestStartPurgesPreviouslyDeletedAgents(t *testing.T) {
+	ctx := t.Context()
+	st := sqlitetest.NewStore(t)
+	if _, err := st.EnsureDefaults(ctx, "org", "project"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.CreateAgent(ctx, store.PlatformScope(), "previously deleted", "example", "model", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool.Exec(ctx, `UPDATE agents SET deleted_at=now() WHERE id=$1`, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetAgentSession(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := Start(st, Options{BackupDir: t.TempDir(), StartDelay: 10 * time.Millisecond}, slog.New(slog.DiscardHandler))
+	defer func() {
+		if err := svc.Stop(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if _, err := st.GetAgentSession(ctx, a.ID); store.IsNotFound(err) {
+			return
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Fatal("maintenance left the deleted Agent's session behind")
+}

@@ -277,13 +277,52 @@ func TestEndToEndWithFakePi(t *testing.T) {
 		t.Fatalf("wrong order of interrupt and queue: %s", b.String())
 	}
 
+	check := s.setWorkingFolder(t, a, t.TempDir())
 	s.must(204, "DELETE", a, nil)
-	if _, err := os.Stat(filepath.Join(agentRoot, "home")); !os.IsNotExist(err) {
-		t.Fatal("the Agent's own HOME should be removed after deleting the Agent")
+	if events, err := s.a.Store.AgentEvents(t.Context(), ag.ID); err != nil || len(events) > 0 {
+		t.Fatalf("private events left after stopping the Agent: %d, %v", len(events), err)
 	}
-	if _, err := os.Stat(filepath.Join(agentRoot, "workspace", "docs")); err != nil {
-		t.Fatal("the workspace should be kept after deleting the Agent")
+	check()
+	if _, err := os.Lstat(agentRoot); !os.IsNotExist(err) {
+		t.Fatalf("the deleted Agent's built-in folder remains: %v", err)
 	}
+}
+
+// setWorkingFolder picks a real local folder and returns a check that its contents survive deletion.
+func (s *server) setWorkingFolder(t *testing.T, agent, dir string) func() {
+	t.Helper()
+	path := filepath.Join(dir, "keep-me.txt")
+	if err := os.WriteFile(path, []byte("my work"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.must(200, "PATCH", agent, map[string]any{"workingDirectory": dir})
+	return func() {
+		t.Helper()
+		if b, err := os.ReadFile(path); err != nil || string(b) != "my work" {
+			t.Fatalf("local work changed: %q, %v", b, err)
+		}
+	}
+}
+
+func TestDeletedAgentWorkingInsideBuiltInFolder(t *testing.T) {
+	w := newWorld(t)
+	s := w.start(nil)
+	defer s.stop()
+	a, ag := s.createAgent("overlap")
+	s.must(202, "POST", a+"/messages", map[string]any{"text": "hello"})
+	s.waitIdle(a)
+	dir := filepath.Join(w.cfg.WorkRoot, "agents", ag.ID.String(), "workspace")
+	check := s.setWorkingFolder(t, a, dir)
+	s.must(204, "DELETE", a, nil)
+	check()
+	var n int
+	if err := s.a.Store.Pool.QueryRow(t.Context(), "SELECT count(*) FROM conversation_messages WHERE agent_id=$1", ag.ID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("private chat survived: %d, %v", n, err)
+	}
+	if err := s.a.Executor.CleanupStale(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check()
 }
 
 // TestRestartGraceful covers task 11.2 (normal stop).
@@ -405,7 +444,7 @@ func TestSessionFiles(t *testing.T) {
 }
 
 // Project layer: after the default project is renamed and the server restarts, the name is kept (not reverted to the
-// config or created anew); deleting a project stops the Pi processes of its Agents and keeps the working folders.
+// config or created anew); deleting a project stops the Pi processes of its Agents and keeps only their local working folders.
 func TestProjectsWithFakePi(t *testing.T) {
 	w := newWorld(t)
 	s := w.start(nil)
@@ -424,7 +463,9 @@ func TestProjectsWithFakePi(t *testing.T) {
 	if !fakepiAlive(t, agentRoot) {
 		t.Fatal("Pi should stay running after the reply")
 	}
+	check := s.setWorkingFolder(t, a, t.TempDir())
 	s.must(204, "DELETE", "/projects/"+p.ID.String(), nil)
+	check()
 	deadline := time.Now().Add(5 * time.Second)
 	for fakepiAlive(t, agentRoot) && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
@@ -432,8 +473,8 @@ func TestProjectsWithFakePi(t *testing.T) {
 	if fakepiAlive(t, agentRoot) {
 		t.Fatal("deleting the project should stop the Pi processes of its Agents")
 	}
-	if _, err := os.Stat(filepath.Join(agentRoot, "workspace")); err != nil {
-		t.Fatalf("working folders should be kept after deleting the project: %v", err)
+	if _, err := os.Lstat(agentRoot); !os.IsNotExist(err) {
+		t.Fatalf("the built-in folder remains after deleting the project: %v", err)
 	}
 	s.stop()
 

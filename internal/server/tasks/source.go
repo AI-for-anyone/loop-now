@@ -579,3 +579,8 @@ func (s *Source) resolveCommit(ctx context.Context, inst store.TaskInstance, src
 	}
 	return "", errors.New("the repository branch does not exist")
 }
+
+// LocalDirectoryPaths lists folders that must survive Agent cleanup.
+func (s *Source) LocalDirectoryPaths(ctx context.Context) ([]string, error) {
+	return s.Store.LocalDirectoryPaths(ctx)
+}
