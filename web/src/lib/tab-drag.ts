@@ -49,6 +49,7 @@ export function useTabDrag(move: Move | undefined) {
     const item = items[from]
     if (!item || items.length < 2 || item.querySelector('input')) return
     const { pointerId, clientX: start } = event
+    const focused = document.activeElement
     const scroll = strip.scrollLeft
     const view = strip.getBoundingClientRect()
     const boxes = items.map((el) => el.getBoundingClientRect())
@@ -93,6 +94,9 @@ export function useTabDrag(move: Move | undefined) {
       if (!dragging) {
         if (Math.abs(x - start) < 4) return
         dragging = true
+        // A press focuses the button before the first move. Give the editor
+        // its shortcuts back once this becomes a drag instead of a click.
+        if (focused instanceof HTMLElement && item.contains(document.activeElement)) focused.focus({ preventScroll: true })
         strip.dataset.reordering = ''
         item.dataset.dragged = ''
       }
@@ -123,7 +127,7 @@ export function useTabDrag(move: Move | undefined) {
     window.addEventListener('pointercancel', (e) => {
       if (e.pointerId === pointerId) stop()
     }, options)
-    window.addEventListener('blur', stop, options)
+    window.addEventListener('blur', stop, { signal: controller.signal })
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || !dragging) return
       e.preventDefault()

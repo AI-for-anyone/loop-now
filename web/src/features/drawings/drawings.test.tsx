@@ -703,6 +703,7 @@ describe('drawings in the browser', () => {
     const drag = (target: Element, pointerType = 'mouse', cancel = false) => {
       const pointer = { pointerType, pointerId: 1, button: 0 }
       fireEvent.pointerDown(target, { ...pointer, clientX: 350 })
+      if (target === button && pointerType === 'mouse') button.focus()
       fireEvent.pointerMove(window, { ...pointer, clientX: 140 })
       if (cancel) fireEvent.keyDown(window, { key: 'Escape' })
       fireEvent.pointerUp(window, { ...pointer, clientX: 140 })
@@ -713,11 +714,14 @@ describe('drawings in the browser', () => {
     const input = screen.getByRole('textbox', { name: text.rename.name })
     drag(input)
     fireEvent.keyDown(input, { key: 'Escape' })
+    const previous = tab(/Plan/)
+    previous.focus()
     drag(button, 'mouse', true)
     fireEvent.click(button)
     expect(stored().ids).toEqual(ids)
     drag(button)
     fireEvent.click(button)
+    expect(previous).toHaveFocus()
     expect(view.router.state.location.pathname).toBe(options.path)
     const order = [plan.id, last.id, progress.id, second.id]
     expect(stored().ids).toEqual(order)
