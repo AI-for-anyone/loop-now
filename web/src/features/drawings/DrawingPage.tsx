@@ -88,7 +88,8 @@ function Workspace({ tabs, drawings, projects, selected, current }: WorkspacePro
       return run(() => tabs.move(from, from + (key === 'ArrowLeft' ? -1 : 1)))
     }
     if (!altKey) {
-      if (!search) run(tabs.toggle)
+      // The drag registers its Escape listener after this page's capture listener.
+      if (!search && !document.querySelector('.drawing-bar [data-reordering]')) run(tabs.toggle)
       return
     }
     const number = /^Digit([1-9])$/.exec(code)?.[1]

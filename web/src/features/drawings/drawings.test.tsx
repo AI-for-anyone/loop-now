@@ -770,6 +770,29 @@ describe('drawings in the browser', () => {
     expect(screen.getByRole('link', { name: 'Gone' })).toHaveAttribute('href', page(gone.id))
   })
 
+  it('cancels a tab drag before Escape can leave the overview', async () => {
+    const ids = [plan.id, progress.id]
+    sessionStorage.setItem(key, JSON.stringify({ ids }))
+    const { user, router } = await start()
+    await editor('Plan')
+    await user.click(home())
+    await screen.findByRole('searchbox')
+    const button = tab(/Plan/)
+    button.focus()
+    const pointer = { pointerType: 'mouse', pointerId: 1, button: 0 }
+    fireEvent.pointerDown(button, { ...pointer, clientX: 50 })
+    fireEvent.pointerMove(window, { ...pointer, clientX: 200 })
+    expect(button.parentElement).toHaveAttribute('data-dragged')
+    fireEvent.keyDown(button, { key: 'Escape' })
+    expect(button.parentElement).not.toHaveAttribute('data-dragged')
+    fireEvent.pointerUp(window, { ...pointer, clientX: 200 })
+    fireEvent.click(button)
+    expect(router.state.location.pathname).toBe('/drawings')
+    expect(stored().ids).toEqual(ids)
+    fireEvent.keyDown(button, { key: 'Escape' })
+    await waitFor(() => expect(router.state.location.pathname).toBe(page(plan.id)))
+  })
+
   it('can undo a deletion from the overview without leaving the overview', async () => {
     const { user, router } = await start('/drawings')
     await user.click(await screen.findByRole('button', { name: text.actions(plan.name) }))
