@@ -18062,7 +18062,7 @@ components:
       additionalProperties: false
       properties:
         url:
-          description: An `http` or `https` address
+          description: An `http` or `https` address, as a browser writes it (`new URL(…).href`), the site's name in ASCII
           type: string
           minLength: 1
           maxLength: 2048

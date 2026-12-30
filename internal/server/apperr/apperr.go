@@ -69,6 +69,10 @@ const (
 	CodeTerminalLimit                   = "terminal_limit"
 	CodeDrawingUnreadable               = "drawing_unreadable"
 	CodeWorkingFolderMissing            = "working_folder_missing"
+	CodeNotAPicture                     = "not_a_picture"
+	CodePictureRefused                  = "picture_refused"
+	CodePictureUnreachable              = "picture_unreachable"
+	CodePictureAddressNotAllowed        = "picture_address_not_allowed"
 )
 
 // FieldError is a field-level error.

@@ -10028,7 +10028,7 @@ export interface components {
             face: components["schemas"]["AgentFace"] | null;
         };
         AvatarPictureFetch: {
-            /** @description An `http` or `https` address */
+            /** @description An `http` or `https` address, as a browser writes it (`new URL(…).href`), the site's name in ASCII */
             url: string;
         };
         DrawingList: {

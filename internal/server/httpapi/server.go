@@ -47,6 +47,7 @@ import (
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/tasks"
 	"loop-now/internal/server/textgen"
+	"loop-now/internal/server/webpicture"
 )
 
 // Options are the parameters of the HTTP layer.
@@ -115,6 +116,8 @@ type Server struct {
 	Progress *progress.Service
 	// DrawingActions runs the tools Agents draw with; nil: no Agent can draw.
 	DrawingActions *drawingactions.Service
+	// WebPictures gets the pictures at addresses on the web that avatars are cut out of; the zero value works.
+	WebPictures webpicture.Fetcher
 	// ConvImport finds conversations of the local CLIs and imports them as Agents; nil leaves the endpoints failing.
 	ConvImport *convimport.Service
 	// Permissions answers permission requests; nil leaves answering failing.
@@ -173,6 +176,11 @@ func (s *Server) Routes() []Route {
 		{"PUT", "/agents/{agentId}/message-images/{imageId}", "uploadAgentMessageImage", ConsoleOnly, s.uploadMessageImage},
 		{"PUT", "/tasks/{taskId}/nodes/{nodeRunId}/message-images/{imageId}", "uploadTaskNodeMessageImage", ConsoleOnly, s.uploadMessageImage},
 		{"GET", "/message-images/{imageId}", "getMessageImage", ConsoleOnly, s.getMessageImage},
+		{"GET", "/agent-avatars", "listAgentAvatars", ConsoleOnly, s.listAgentAvatars},
+		{"POST", "/agent-avatars/fetch", "fetchAvatarPicture", ConsoleOnly, s.fetchAvatarPicture},
+		{"PUT", "/agents/{agentId}/avatar", "putAgentAvatar", ConsoleOnly, s.avatar(s.putAgentAvatar)},
+		{"GET", "/agents/{agentId}/avatar/picture", "getAgentAvatarPicture", ConsoleOnly, s.avatar(s.getAgentAvatarPicture)},
+		{"PUT", "/agents/{agentId}/avatar/picture", "putAgentAvatarPicture", ConsoleOnly, s.avatar(s.putAgentAvatarPicture)},
 		{"GET", "/plugins", "listPlugins", ConsoleAndExternal, s.listPlugins},
 		{"POST", "/plugins", "installPlugin", ConsoleAndExternal, s.installPlugin},
 		{"POST", "/plugin-previews", "previewPlugin", ConsoleAndExternal, s.previewPlugin},
