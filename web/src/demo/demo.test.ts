@@ -43,6 +43,20 @@ afterEach(() => {
 })
 
 describe('demo API', () => {
+  it('lets the person choose another monster, but no picture', async () => {
+    const demo = await load()
+    const none = new URLSearchParams()
+    const list = async () => (await body<Schemas['AgentAvatarList']>(demo.handle('GET', '/agent-avatars', none, null))).avatars
+    expect(await list()).toEqual([])
+    const chosen = { agentId: demo.ids.builder, face: { kind: 'dragon', color: 'violet' }, picture: null }
+    expect(await body(demo.handle('PUT', `/agents/${demo.ids.builder}/avatar`, none, { face: chosen.face }))).toEqual(chosen)
+    expect(await list()).toEqual([chosen])
+    demo.handle('PUT', `/agents/${demo.ids.builder}/avatar`, none, { face: null })
+    expect(await list()).toEqual([])
+    expect(demo.handle('PUT', `/agents/${demo.ids.builder}/avatar/picture`, none, 'bytes').status).toBe(403)
+    expect(demo.handle('POST', '/agent-avatars/fetch', none, { url: 'https://example.com/a.png' }).status).toBe(403)
+  })
+
   it('answers the sample project, its two Agents and builder waiting for an approval', async () => {
     const demo = await load()
     const projects = await body<{ projects: Schemas['Project'][] }>(demo.handle('GET', '/projects', new URLSearchParams(), null))

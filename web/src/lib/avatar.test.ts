@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AGENT_COLORS, AGENT_KINDS, PROJECT_AVATAR_PALETTES, agentFace, projectAvatarPalette, projectMonogram } from './avatar'
+
+// The locked test dependency has no declarations.
+const { load }: { load: (source: string) => unknown } = createRequire(import.meta.url)('js-yaml')
 
 // Agent ids are UUIDv7: a time in milliseconds first, then random bits. The generator is seeded, so that a run repeats.
 function agentIds(count: number, msApart: number, seed = 1): string[] {
@@ -37,6 +43,12 @@ describe('agentFace', () => {
     expect(colors.size).toBe(AGENT_COLORS.length)
     expect(Math.max(...kinds.values())).toBeLessThanOrEqual((2 * 1000) / AGENT_KINDS.length)
     expect(Math.max(...colors.values())).toBeLessThanOrEqual((2 * 1000) / AGENT_COLORS.length)
+  })
+
+  it('the API takes the same kinds and colors', () => {
+    const contract = load(readFileSync(resolve(process.cwd(), '../api/openapi.yaml'), 'utf8'))
+    expect(contract).toHaveProperty('components.schemas.AgentFace.properties.kind.enum', [...AGENT_KINDS])
+    expect(contract).toHaveProperty('components.schemas.AgentFace.properties.color.enum', [...AGENT_COLORS])
   })
 
   it('every kind comes in every color', () => {
