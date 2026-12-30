@@ -88,9 +88,9 @@ func TestBaselineShape(t *testing.T) {
 	// drops the six model account tables and adds model_accounts_retired; migration 27 adds browser_site_grants and
 	// migration 28 tool_images; migration 29 terminal_settings and terminal_usage; migration 31 model_calls; migration 34
 	// agent_activity; migration 36 drawings, drawing_elements and drawing_versions;
-	// migration 37 drawing_agents; migration 38 project_progress.
-	if len(ts) != 104 {
-		t.Errorf("%d tables in total, want 104", len(ts))
+	// migration 37 drawing_agents; migration 38 project_progress; migration 39 agent_avatars.
+	if len(ts) != 105 {
+		t.Errorf("%d tables in total, want 105", len(ts))
 	}
 	for _, name := range eventsTables {
 		var n int
@@ -135,7 +135,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 38
+const latestVersion = 39
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.

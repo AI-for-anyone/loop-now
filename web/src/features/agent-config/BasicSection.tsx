@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { AgentAvatar } from '@/components/AgentAvatar'
 import { ErrorAlert, FieldError } from '@/components/ErrorAlert'
 import { IdField } from '@/components/IdField'
 import { RunnerPicker } from '@/components/runner-picker/RunnerPicker'
@@ -21,6 +22,7 @@ import { useRuntimeLookup, type AgentRuntime } from '@/lib/runtime'
 import { chosenTier, keptTier, PI_CODEX_PROVIDER, speedChoices, speedInEffect } from '@/lib/service-tier'
 import { choosableLevels } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
+import { useChangeAvatar } from '@/features/avatar/context'
 import { RuntimeDifferences } from './RuntimeNotes'
 import { runBlock } from '@/lib/permissions'
 import { Section } from './Section'
@@ -32,6 +34,7 @@ const sameModel = (a: ModelRef | null, b: ModelRef | null) => a?.provider === b?
 
 export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: boolean }) {
   const update = useUpdateAgent(agent.id)
+  const changeAvatar = useChangeAvatar()
   const client = useQueryClient()
   const providers = useModelProviders()
   const runtimes = useRuntimeLookup()
@@ -152,6 +155,15 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
 
   return (
     <Section id="basic" title={t.config.basic.title}>
+      {/* Changed in its dialog, at once: no part of what Save saves. */}
+      {changeAvatar && (
+        <div className="flex items-center gap-3">
+          <AgentAvatar id={agent.id} size="lg" />
+          <Button type="button" variant="secondary" size="sm" onClick={() => changeAvatar({ id: agent.id, name: agent.name })}>
+            {t.avatar.change}
+          </Button>
+        </div>
+      )}
       {/* Display name and internal ID share a row where the panel is wide enough for both, aligned to the top so field errors grow downward. */}
       <div className="flex flex-col gap-3 @[560px]:flex-row @[560px]:items-start">
         <div className="grid min-w-0 flex-1 content-start gap-1.5">

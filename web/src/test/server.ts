@@ -17,6 +17,8 @@ export const server = setupServer(
   // Chat page "/" menu: by default only the 7 built-in platform commands (all
   // available); the Agent hasn't started Pi yet, so there are no Pi commands.
   http.get(apiUrl('/agents/:agentId/commands'), () => HttpResponse.json(commandList())),
+  // No Agent has a chosen avatar.
+  http.get(apiUrl('/agent-avatars'), () => HttpResponse.json({ avatars: [] })),
   // Runtimes: by default Pi and Claude Code are installed and logged in.
   http.get(apiUrl('/runtimes'), () => HttpResponse.json(runtimeList())),
   // Runtime plan quotas: empty by default; quota tests override with server.use.

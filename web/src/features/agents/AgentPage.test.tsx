@@ -444,16 +444,16 @@ describe("The menu of an Agent's row", () => {
   const items = async () => (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
   const two = () => [makeAgent({ name: 'Agent A' }), makeAgent({ name: 'Agent B' })]
 
-  it('offers its pages and nothing else on a computer, the terminal only where it may be used', async () => {
+  it('offers its pages and its avatar on a computer, the terminal only where it may be used', async () => {
     actAsComputer()
     const first = setup()
     await first.user.click(await dots('Agent A'))
-    expect(await items()).toEqual(['Folder', 'Config', 'Inbox'])
+    expect(await items()).toEqual(['Folder', 'Config', 'Inbox', 'Change avatar'])
     first.unmount()
     const second = setup('chat', { terminal: true })
     await composer()
     await second.user.click(await dots('Agent A'))
-    expect(await items()).toEqual(['Folder', 'Terminal', 'Config', 'Inbox'])
+    expect(await items()).toEqual(['Folder', 'Terminal', 'Config', 'Inbox', 'Change avatar'])
   })
 
   it.each(['Folder', 'Config', 'Inbox'])('%s opens beside the conversation of the Agent whose row it is, one step in the history', async (page) => {
@@ -511,7 +511,7 @@ describe("The menu of an Agent's row", () => {
     const { user, router, chatPath } = setup('chat', { agents: [a, b], terminal: true })
     const drawer = await openPhoneDrawer(user)
     await user.click(await within(drawer).findByRole('button', { name: 'Actions for Agent B' }))
-    expect(await items()).toEqual(['Folder', 'Terminal', 'Config', 'Inbox', 'Move up', 'Move down'])
+    expect(await items()).toEqual(['Folder', 'Terminal', 'Config', 'Inbox', 'Change avatar', 'Move up', 'Move down'])
     await user.click(screen.getByRole('menuitem', { name: 'Inbox' }))
     expect(await screen.findByText('No Inbox messages yet.')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe(defaultAgentPath(b.id, 'inbox'))

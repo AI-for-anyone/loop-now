@@ -194,8 +194,8 @@ describe('reordering the sidebar', () => {
     const user = userEvent.setup()
     renderRoutes(routes, `/p/${loopNow.name}`)
     const nav = sidebar()
-    expect(await itemsOf(user, await within(nav).findByRole('button', { name: 'Actions for loop-now-web' }))).toEqual(['Folder', 'Config', 'Inbox'])
-    expect(await itemsOf(user, await within(nav).findByRole('button', { name: 'Actions for notes-writer' }))).toEqual(['Folder', 'Config', 'Inbox'])
+    expect(await itemsOf(user, await within(nav).findByRole('button', { name: 'Actions for loop-now-web' }))).toEqual(['Folder', 'Config', 'Inbox', '—', 'Change avatar'])
+    expect(await itemsOf(user, await within(nav).findByRole('button', { name: 'Actions for notes-writer' }))).toEqual(['Folder', 'Config', 'Inbox', '—', 'Change avatar'])
     expect(await itemsOf(user, within(nav).getByRole('button', { name: 'Actions for sandbox' }))).toEqual(['Tasks', 'Project folder', 'Project settings', '—', 'New Agent', 'New drawing'])
   })
 
