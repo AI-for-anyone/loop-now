@@ -246,3 +246,35 @@ func TestReleaseUnlinksOnlyManagedProviderLinks(t *testing.T) {
 		t.Fatalf("user link changed: %q, %v", target, err)
 	}
 }
+
+func TestTemporaryTranscriptCopiesStayInAgentFolder(t *testing.T) {
+	e := &Executor{o: Options{WorkRoot: t.TempDir()}}
+	d := e.dirs(uuid.New())
+	if err := d.ensure(); err != nil {
+		t.Fatal(err)
+	}
+	src, outside := t.TempDir(), t.TempDir()
+	name := uuid.NewString() + ".jsonl"
+	if err := os.WriteFile(filepath.Join(src, name), []byte("transcript"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(d.sessions, "claude")
+	if err := archiveClaudeTranscripts(src, d); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dst, name)); err != nil || string(b) != "transcript" {
+		t.Fatalf("transcript copy: %q, %v", b, err)
+	}
+	if err := os.Rename(dst, dst+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dst); err != nil {
+		t.Fatal(err)
+	}
+	if err := archiveClaudeTranscripts(src, d); err == nil {
+		t.Error("copied into a linked directory")
+	}
+	if _, err := os.Lstat(filepath.Join(outside, name)); !os.IsNotExist(err) {
+		t.Fatalf("wrote outside the Agent folder: %v", err)
+	}
+}
