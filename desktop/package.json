@@ -4,7 +4,7 @@
   "version": "0.1.0-desktop.4",
   "private": true,
   "description": "Loop Now desktop shell: starts and supervises loop-server, and shows its console in a window",
-  "license": "Apache-2.0",
+  "license": "MIT-0",
   "main": "dist/main.js",
   "engines": {
     "node": ">=24"

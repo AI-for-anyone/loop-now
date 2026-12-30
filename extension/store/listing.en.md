@@ -27,7 +27,7 @@ Loop Now is a free, open-source workspace that runs on your own computer, where 
 
 Needs Loop Now on the same computer. With the Loop Now desktop app it connects by itself. With Loop Now's server on its own, connect it once with a code from Loop Now › Settings › Browser.
 
-Loop Now is open source (Apache 2.0): https://github.com/AI-for-anyone/loop-now
+Loop Now is open source (MIT-0): https://github.com/AI-for-anyone/loop-now
 ```
 
 ## Category, language, links

@@ -28,7 +28,7 @@ Loop Now 是一个免费、开源、在你自己电脑上运行的工作台，�
 
 需要同一台电脑上装着 Loop Now。用 Loop Now 桌面版时，扩展会自己连上；只装了 Loop Now 服务端时，用 Loop Now › 设置 › 浏览器 里的配对码连一次就行。
 
-Loop Now 开源（Apache 2.0）：https://github.com/AI-for-anyone/loop-now
+Loop Now 开源（MIT-0）：https://github.com/AI-for-anyone/loop-now
 ```
 
 ## Links

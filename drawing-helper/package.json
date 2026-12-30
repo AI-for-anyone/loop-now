@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Loop Now's drawing helper: draws in Excalidraw drawings and makes pictures of them, with the editor's own code and without a browser",
-  "license": "Apache-2.0",
+  "license": "MIT-0",
   "type": "module",
   "engines": {
     "node": ">=24"

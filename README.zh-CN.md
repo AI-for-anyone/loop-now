@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/AI-for-anyone/loop-now/releases/latest"><img src="https://img.shields.io/github/v/release/AI-for-anyone/loop-now?label=release" alt="最新版本"></a>
   <a href="https://github.com/AI-for-anyone/loop-now/stargazers"><img src="https://img.shields.io/github/stars/AI-for-anyone/loop-now?style=flat" alt="GitHub stars"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="Apache 2.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT--0-blue" alt="MIT-0"></a>
   <img src="https://img.shields.io/badge/desktop-macOS%20Apple%20silicon-black" alt="桌面版：macOS Apple 芯片">
   <img src="https://img.shields.io/badge/server-macOS%20%7C%20Linux-555" alt="服务端：macOS 和 Linux">
 </p>
@@ -309,7 +309,7 @@ Loop Now 是用 Loop Now 开发的：大多数改动由它自己的 Agent 规划
 
 ### 许可证
 
-Loop Now 使用 [Apache-2.0](LICENSE) 许可证。自带的第三方组件（例如 Node.js）沿用它们各自的许可证。
+Loop Now 使用 [MIT-0](LICENSE)（MIT No Attribution，免署名 MIT）许可证。自带的第三方组件（例如 Node.js）沿用它们各自的许可证。
 
 ## Star History
 
