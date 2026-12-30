@@ -1,5 +1,7 @@
 import { useRef } from 'react'
-import type { Schemas } from '@/api/client'
+import { answerPermissionRequest } from '@/api/permissions'
+import { immediateQuestion, RuntimeQuestionCard } from '@/features/permissions/RuntimeQuestionCard'
+import { ApiError, type Schemas } from '@/api/client'
 import { QuestionBoxAsk } from '@/features/console-inbox/QuestionAsk'
 import { ApprovalBoxAsk } from '@/features/permissions/ApprovalAsk'
 import { t } from '@/i18n'
@@ -10,10 +12,27 @@ const copy = t.leftSide.ask
 
 // The first request waiting, as what a message box carries on top. Text sent from the box rejects it only where the Agent is told the
 // reason; elsewhere the text stays an ordinary message.
-export function useApprovalAsk(requests: Schemas['PermissionRequest'][], agentName: string): BoxAsk | undefined {
+export function useApprovalAsk(requests: Schemas['PermissionRequest'][], agentName: string, phone = false): BoxAsk | undefined {
   const handle = useRef<BoxAskHandle>(null)
   const request = requests[0]
   if (!request) return undefined
+  if (request.kind === 'question') {
+    const single = immediateQuestion(request)
+    return {
+      id: request.id,
+      node: <RuntimeQuestionCard key={request.id} ref={handle} request={request} layout={phone ? 'dock' : 'box'} position={{ index: 1, total: requests.length }} />,
+      answer: single?.allowOther ? async text => (await handle.current?.answer(text)) ?? false : null,
+      placeholder: single?.options.length ? copy.write : copy.writeOnly,
+      skip: async () => {
+        try {
+          await answerPermissionRequest(request.id, { decision: 'reject' })
+        } catch (error) {
+          if (!(error instanceof ApiError && error.code === 'permission_request_answered')) throw error
+        }
+      },
+    }
+  }
+  if (phone) return undefined
   const told = t.permissions.request.reasonTold[request.runtime] !== undefined || request.manage !== null
   return {
     id: request.id,

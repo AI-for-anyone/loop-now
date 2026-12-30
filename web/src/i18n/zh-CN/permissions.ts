@@ -32,10 +32,19 @@ export const permissions = {
   // The message box, at the bottom of the model picker.
   pickerTitle: '批准',
   // A request waiting for an answer, in the chat and the task node.
+  question: {
+    skip: '跳过', submit: '确定', multi: '多选', recommended: '推荐',
+    other: '或者自己写一句…',
+    hint: '选一个、点跳过，或者直接在下面写一句',
+    writeBelow: '在下面写一句，或者点跳过',
+    label: '等你回答',
+    answered: (summary: string) => `已回答：${summary}`,
+    states: { pending: '等待中', approved: '已回答', rejected: '已跳过', cancelled: '已取消' },
+  },
   request: {
     label: '等你批准',
     asks: (agent: string, kind: string) => `${agent} 想${kind}`,
-    kinds: { command: '运行命令', file_change: '修改文件', tool: '使用工具', network: '访问网络', other: '做一件事', manage: '改项目或 Agent' },
+    kinds: { question: '提问', command: '运行命令', file_change: '修改文件', tool: '使用工具', network: '访问网络', other: '做一件事', manage: '改项目或 Agent' },
     approve: '批准',
     reject: '拒绝',
     approving: '正在批准…',

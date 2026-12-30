@@ -13,7 +13,7 @@ const text = t.leftSide
 // The server's text of an approval question starts with "Permission request (in a reply, file change): <title>". Only the kind and
 // the title are taken from it; the sentence itself is for the Agents and is never shown.
 const approvalText = /^Permission request \([^,)]*(?:, ([^)]*))?\): ([^\n]*)/
-const kinds: readonly Kind[] = ['command', 'file_change', 'tool', 'network', 'other', 'manage']
+const kinds: readonly Kind[] = ['command', 'file_change', 'tool', 'network', 'other', 'manage', 'question']
 
 function readApproval(preview: string): { kind: Kind | null; title: string | null } {
   const match = approvalText.exec(preview)
@@ -78,6 +78,9 @@ export function waitingThing(item: Item, taskOf: (taskId: string) => TaskName | 
     return { ...common, kind: 'message', title: firstLine(message.preview) || text.waiting.kinds.message, sub: text.waiting.wrote(who, inTask), inTask }
   }
   const asked = message.question?.kind === 'permission' ? readApproval(message.preview) : null
+  if (asked?.kind === 'question') {
+    return { ...common, kind: 'question', title: firstLine(asked.title ?? '') || text.waiting.kinds.question, sub: task ? text.ask.inTask(who, task.number, task.title) : who, inTask: null }
+  }
   const asker = task ? text.waiting.inTask(who, task.number) : who
   return {
     ...common,

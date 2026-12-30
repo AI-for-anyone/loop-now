@@ -32,6 +32,7 @@ export function browserAsks(agentName: string, browser: NonNullable<Request['bro
 
 // What the Agent wants, in the person's words.
 export function approvalTitle(request: Request, agentName: string): string {
+  if (request.kind === 'question') return request.title
   if (request.manage) return manageTitle(request.manage)
   if (request.browser) return browserAsks(agentName, request.browser)
   return t.leftSide.ask.wants[request.kind]

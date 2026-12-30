@@ -17,4 +17,4 @@ export function ApprovalDock({ requests, agentName }: { requests: Schemas['Permi
 }
 
 // Where a docked request was asked in the conversation: one line pointing down to the card.
-export const ApprovalPointer = () => <AskPointer approval>{t.shell.phone.approval.pointer}</AskPointer>
+export const ApprovalPointer = ({ question }: { question: boolean }) => question ? <AskPointer approval={false}>{t.leftSide.ask.questionPointer}</AskPointer> : <AskPointer approval>{t.shell.phone.approval.pointer}</AskPointer>

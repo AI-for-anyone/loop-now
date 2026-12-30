@@ -197,7 +197,8 @@ export function NodeRecordPanel({
   const openQuestion = current && node.question?.status === 'open' && node.question.canAnswer ? node.question : null
   const questionMessage = openQuestion && (phone || permissionRequests.length === 0) ? inbox.data?.items.find((item) => item.message.id === openQuestion.messageId)?.message : undefined
   const dockedQuestion = questionMessage && !replyTarget ? questionMessage : undefined
-  const boxRequests = phone ? [] : permissionRequests
+  const dockQuestions = permissionRequests[0]?.kind === 'question'
+  const boxRequests = phone && !dockQuestions ? [] : permissionRequests
   const approvalAsk = useApprovalAsk(boxRequests, node.agentName)
   const statusReason = node.reason || (dockedQuestion ? null : node.question?.text) || node.sleep?.reason
   const questionFolder = useTaskNodeReplyFolder(node.question ? detail.task.id : undefined, node.question ? node.id : undefined)
@@ -529,7 +530,7 @@ export function NodeRecordPanel({
                     node={record}
                     maxImageBytes={context.data?.limits.textEdit.maxBytes ?? DEFAULT_IMAGE_PREVIEW_MAX_BYTES}
                     requests={record.id === node.id ? permissionRequests : []}
-                    requestsDocked={!phone}
+                    requestsDocked={!phone || dockQuestions}
                     dockedQuestionId={phone ? undefined : dockedQuestion?.id}
                     suppressInboxError={current && record.id === node.id}
                     onMaterials={() => showMaterials(record.id)}
@@ -578,7 +579,7 @@ export function NodeRecordPanel({
                 {t.tasks.draftChanged}
               </p>
             )}
-            {phone && permissionRequests.length > 0 && <WaitingForApproval requests={permissionRequests} />}
+            {phone && !dockQuestions && permissionRequests.length > 0 && <WaitingForApproval requests={permissionRequests} />}
             {phone && dockedQuestion && (
               <QuestionDock message={dockedQuestion} agentName={node.agentName} onWrite={() => setReplying({ nodeRunId: node.id, messageId: dockedQuestion.id })} />
             )}

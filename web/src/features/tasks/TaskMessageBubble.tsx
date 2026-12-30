@@ -29,7 +29,7 @@ export function TaskMessageBubble({ message, agent, taskId, nodeRunId, runtimeId
   return <AgentChatReply agent={agent} mood={requests.length > 0 ? 'wait' : message.status === 'starting' || message.status === 'running' ? 'busy' : 'idle'} metadata={<><Badge tone="info">{copy.workOutput}</Badge><time dateTime={message.createdAt}>{t.chat.time(message.createdAt)}</time>{message.status !== 'completed' && <Badge tone={message.status === 'failed' ? 'danger' : message.status === 'interrupted' ? 'interrupted' : 'busy'} role="status">{stopped ? t.chat.status.user_stopped : t.tasks.messageStatuses[message.status]}</Badge>}</>}>
     <Markdown text={message.text} cursor={message.status === 'running'} folder={folder} />
     {!stopped && (message.errorCode || message.errorMessage) && <p className="rounded-input bg-tint-red p-3 text-sm break-words text-red-text">{turnErrorText(message.errorCode ?? null, message.errorMessage ?? null, message.runtime ? runtimes.name(message.runtime) : null)}</p>}
-    {requestsDocked && requests.length > 0 ? <ApprovalPointer /> : requests.map(request => <PermissionRequestCard key={request.id} request={request} agentName={agent.name} />)}
+    {requestsDocked && requests.length > 0 ? <ApprovalPointer question={requests[0].kind === 'question'} /> : requests.map(request => <PermissionRequestCard key={request.id} request={request} agentName={agent.name} />)}
     {taskId && nodeRunId && runtimeId && <TaskRunRecord taskId={taskId} nodeRunId={nodeRunId} runId={message.runId} agentId={agent.id} runtimeId={runtimeId} />}
   </AgentChatReply>
 }

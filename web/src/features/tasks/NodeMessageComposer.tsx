@@ -159,6 +159,7 @@ export function NodeMessageComposer({
     setPreparing(true)
     try {
       if (!unknown) await uploadMessageImages({ kind: 'task', taskId, nodeRunId }, images, setUploads)
+      if (!unknown) await ask?.skip?.()
       posted = true
       const receipt = await send.mutateAsync({ nodeRunId, body })
       saveAction({ body, draftImageIds, state: 'accepted', receipt })

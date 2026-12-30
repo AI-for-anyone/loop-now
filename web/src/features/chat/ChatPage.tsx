@@ -194,7 +194,7 @@ export function ChatPage() {
   const phone = usePhoneShell()
   const openQuestion = toYou.findLast((message) => message.question?.state === 'open')
   const boxQuestion = !phone && permissionRequests.length === 0 ? openQuestion : undefined
-  const approvalAsk = useApprovalAsk(phone ? [] : permissionRequests, agent.name)
+  const approvalAsk = useApprovalAsk(permissionRequests, agent.name, !!phone)
   const questionAsk = useQuestionAskOnBox(boxQuestion, agent.name, replyFolder)
   const inserts = [
     ...(compactionRun ? [{ key: `compaction:${compactionRun.id}`, at: runStartedAt(compactionRun), node: <CompactionNote agentId={agent.id} run={compactionRun} /> }] : []),
@@ -281,7 +281,7 @@ export function ChatPage() {
     permissionRequests.length > 0 ? (
       <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-ink">
         <span aria-hidden="true" className="size-[7px] rounded-full bg-attention [box-shadow:0_0_0_1.5px_var(--attention-ring)]" />
-        {t.permissions.request.label}
+        {permissionRequests[0].kind === 'question' ? t.permissions.question.label : t.permissions.request.label}
       </span>
     ) : busy ? (
       <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-busy-text">
@@ -438,7 +438,7 @@ export function ChatPage() {
           ask={approvalAsk ?? questionAsk}
           notice={
             <>
-              {phone && permissionRequests.length > 0 && <ApprovalDock requests={permissionRequests} agentName={agent.name} />}
+              {phone && permissionRequests.length > 0 && (approvalAsk ? <div data-approval-dock className="min-h-0">{approvalAsk.node}</div> : <ApprovalDock requests={permissionRequests} agentName={agent.name} />)}
               {restartNotice}
               {/* The phone's input box has no runner menus to show the new speed, so the line names it. */}
               {phone && fast.saved && fast.speed && (

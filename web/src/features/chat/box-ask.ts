@@ -11,6 +11,7 @@ export interface BoxAsk {
   node: ReactNode
   // Text sent from the box answers it; null when the text stays an ordinary message (the Agent would not be told).
   answer: ((text: string) => Promise<boolean>) | null
+  skip?: () => Promise<void>
   placeholder: string
   // What sending does, while there is text to send; nothing when it goes without saying.
   hint?: string
@@ -24,5 +25,5 @@ export function useBoxAsk(ask: BoxAsk | undefined, text: string, hasImages: bool
   const id = ask?.id ?? null
   if (seen.id !== id) setSeen({ id, writing: id !== null && !empty })
   else if (seen.writing && empty) setSeen({ id, writing: false })
-  return ask?.answer && seen.id === id && !seen.writing && !hasImages && !text.startsWith('/') ? ask : null
+  return ask?.answer && seen.id === id && !seen.writing && !hasImages && !text.trimStart().startsWith('/') ? ask : null
 }

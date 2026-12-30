@@ -316,6 +316,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
     try {
       const refs = await uploadMessageImages({ kind: 'agent', agentId: sentAgentId }, sentImages, setUploads)
       const input = { text: sent, ...(refs.length ? { imageIds: refs.map(ref => ref.id) } : {}), ...(shownDrawingId ? { shownDrawingId } : {}) }
+      await ask?.skip?.()
       const result = platform
         ? await send.mutateAsync(input)
         : await send.mutateAsync(busy ? { ...input, whenBusy } : input).catch((error: unknown) => {
@@ -365,6 +366,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
         setLocalError(t.chat.commands.fast.refused)
         return true
       }
+      await ask?.skip?.()
       await command.run(on)
       const latest = getChatDraft(sentAgentId)
       const nextText = latest.text.startsWith(sent) ? latest.text.slice(sent.length) : latest.text
