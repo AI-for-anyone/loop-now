@@ -10,6 +10,7 @@ import (
 
 	"loop-now/internal/server/agentactivity"
 	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/executor"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/toolcommand"
 	"loop-now/internal/testutil/sqlitetest"
@@ -304,6 +305,46 @@ func TestActivityWaitsForThePerson(t *testing.T) {
 	mustExec(t, e.s, `UPDATE inbox_messages SET to_kind = 'agent', to_agent_id = $2, when_busy = 'queue' WHERE id = $1`, third, e.agent)
 	if got := e.activityOf(e.agent); got.State == agentactivity.StateWaiting {
 		t.Fatalf("a question to another Agent waits for no person: %+v", got)
+	}
+}
+
+func TestRuntimeQuestionAnswerLimits(t *testing.T) {
+	q := &executor.RuntimeQuestion{Questions: []executor.RuntimeQuestionItem{
+		{ID: "q1", MultiSelect: true, AllowOther: true, Options: []executor.RuntimeQuestionOption{{ID: "i", Label: "Integration"}}},
+	}}
+	for _, invalid := range [][]executor.RuntimeQuestionItemAnswer{
+		nil, {{ID: "q1", Other: strings.Repeat("é", 4001)}}, {{ID: "q1", Selected: []string{"i", "i"}}},
+	} {
+		if _, err := store.QuestionReply(q, invalid, "", false); !apperr.Is(err, "validation_failed") {
+			t.Fatalf("invalid form answer: %v", err)
+		}
+	}
+	if _, err := store.QuestionReply(q, nil, strings.Repeat("é", 4000), false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRuntimeQuestionActivityAndStoredAnswer(t *testing.T) {
+	e := newRecEnv(t)
+	run := e.send(true, "")
+	form := &executor.RuntimeQuestion{Questions: []executor.RuntimeQuestionItem{
+		{ID: "name", Question: "**Which** name?", AllowOther: true, Options: []executor.RuntimeQuestionOption{}},
+	}}
+	req := e.permission(store.PermissionRequest{AgentID: e.agent, RunID: &run.ID, Kind: executor.PermissionQuestion, Title: form.Title(), Question: form})
+	if req.Question == nil || req.Question.Title() != form.Title() || req.QuestionAnswer != nil {
+		t.Fatalf("stored form: %+v", req)
+	}
+	e.wantActivity("waiting for input", agentactivity.Activity{State: agentactivity.StateWaiting, Kind: agentactivity.KindQuestion, Text: "Which name?", RunID: &run.ID})
+	answer, err := store.QuestionReply(req.Question, nil, "  blue  ", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := e.s.AnswerPermissionRequest(e.ctx, req.ID, store.PermissionReply{Approve: true, Via: executor.AnsweredRemote, QuestionAnswer: answer})
+	if err != nil || out.State != "approved" || out.QuestionAnswer == nil || out.QuestionAnswer.Answers[0].Other != "blue" {
+		t.Fatalf("stored answer: %+v %v", out, err)
+	}
+	if got := e.activityOf(e.agent); got.State == agentactivity.StateWaiting {
+		t.Fatalf("answered form still waiting: %+v", got)
 	}
 }
 

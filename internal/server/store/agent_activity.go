@@ -11,6 +11,7 @@ import (
 
 	"loop-now/internal/server/agentactivity"
 	"loop-now/internal/server/db"
+	"loop-now/internal/server/executor"
 	"loop-now/internal/server/taskmodel"
 )
 
@@ -168,7 +169,11 @@ func (s *Store) AgentActivities(ctx context.Context, agents []uuid.UUID) (map[uu
 			if err := row.Scan(&a.agent, &a.activity.At, &kind, &title, &detail, &a.activity.RunID, &task, &node); err != nil {
 				return err
 			}
-			a.activity.Kind, a.activity.Text = agentactivity.KindApproval, agentactivity.ApprovalLine(kind, title, detail)
+			if kind == executor.PermissionQuestion {
+				a.activity.Kind, a.activity.Text = agentactivity.KindQuestion, agentactivity.ReplyLine(title)
+			} else {
+				a.activity.Kind, a.activity.Text = agentactivity.KindApproval, agentactivity.ApprovalLine(kind, title, detail)
+			}
 			ask(a, task, node)
 			return nil
 		}); err != nil {

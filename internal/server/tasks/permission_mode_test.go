@@ -172,7 +172,7 @@ func TestTaskStepPermissionQuestionBelongsToTheTask(t *testing.T) {
 	if node := record.Current(); node.Question != nil {
 		t.Fatalf("the permission question became the node's own question: %+v", node.Question)
 	}
-	if err := in.AnswerPermission(ctx, q.ID, true, ""); err != nil {
+	if err := in.AnswerPermission(ctx, q.ID, store.PermissionReply{Approve: true, Via: executor.AnsweredInbox}); err != nil {
 		t.Fatal(err)
 	}
 	select {

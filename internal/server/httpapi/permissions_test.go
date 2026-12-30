@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -39,11 +41,16 @@ func newPermissionEnv(t *testing.T) *permissionEnv {
 
 // ask asks in the background and returns the pending request and where the answer will come.
 func (p *permissionEnv) ask(ctx context.Context, title string) (apitypes.PermissionRequest, chan executor.PermissionAnswer) {
+	return p.askRequest(ctx, executor.PermissionAsk{Runtime: "claude-code", Kind: "command", Title: title, Detail: "make deploy"})
+}
+
+func (p *permissionEnv) askRequest(ctx context.Context, ask executor.PermissionAsk) (apitypes.PermissionRequest, chan executor.PermissionAnswer) {
 	p.t.Helper()
+	ask.AgentID, ask.RunID = p.agent.ID, p.run
 	before := len(decode[apitypes.PermissionRequestList](p.t, p.expect(200, "GET", "/agents/"+p.agent.ID.String()+"/permission-requests", nil)).Requests)
 	out := make(chan executor.PermissionAnswer, 1)
 	go func() {
-		out <- p.svc.AskPermission(ctx, executor.PermissionAsk{AgentID: p.agent.ID, RunID: p.run, Runtime: "claude-code", Kind: "command", Title: title, Detail: "make deploy"})
+		out <- p.svc.AskPermission(ctx, ask)
 	}()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		list := decode[apitypes.PermissionRequestList](p.t, p.expect(200, "GET", "/agents/"+p.agent.ID.String()+"/permission-requests?state=pending", nil)).Requests
@@ -226,5 +233,105 @@ func TestLeftOverRequestsCancelledAtStart(t *testing.T) {
 	r, err := p.st.GetPermissionRequest(ctx, left.ID)
 	if err != nil || r.State != "cancelled" || r.Reason == nil || *r.Reason != "process_exited" {
 		t.Fatalf("left over: %+v %v", r, err)
+	}
+}
+
+func formRequest() executor.PermissionAsk {
+	return executor.PermissionAsk{Runtime: "antigravity", Kind: executor.PermissionQuestion, Question: &executor.RuntimeQuestion{Questions: []executor.RuntimeQuestionItem{
+		{ID: "q1", Question: "Which target?", AllowOther: true, Options: []executor.RuntimeQuestionOption{{ID: "a", Label: "Aster"}, {ID: "b", Label: "Blue"}}},
+		{ID: "q2", Question: "Which checks?", MultiSelect: true, Options: []executor.RuntimeQuestionOption{{ID: "u", Label: "Unit"}, {ID: "i", Label: "Integration"}}},
+	}}}
+}
+
+func TestRuntimeQuestionAnswerAndSkip(t *testing.T) {
+	p := newPermissionEnv(t)
+	req, answer := p.askRequest(t.Context(), formRequest())
+	q := p.question(req.ID)
+	if req.Kind != "question" || req.Title != "Which target?" || req.QuestionAnswer != nil || !reflect.DeepEqual(req.Question, formRequest().Question) ||
+		!strings.HasPrefix(q.Preview, "Permission request (in a reply, question): Which target?") {
+		t.Fatalf("question: %+v, preview %q", req, q.Preview)
+	}
+	path := "/permission-requests/" + req.ID.String() + "/answer"
+	p.expect(422, "POST", path, map[string]any{"decision": "approve_site"})
+	p.expect(422, "POST", path, map[string]any{"decision": "approve"})
+	for _, invalid := range [][]executor.RuntimeQuestionItemAnswer{
+		{}, {{ID: "q1", Other: "  "}}, {{ID: "q3", Other: "unknown"}}, {{ID: "q1", Selected: []string{"u"}}},
+		{{ID: "q1", Selected: []string{"a", "b"}}}, {{ID: "q2", Other: "text"}},
+		{{ID: "q1", Other: "one"}, {ID: "q1", Other: "two"}},
+	} {
+		p.expect(422, "POST", path, map[string]any{"decision": "approve", "answers": invalid})
+	}
+	if p.question(req.ID).Question.State != "open" {
+		t.Fatal("invalid answer closed the question")
+	}
+	items := []executor.RuntimeQuestionItemAnswer{{ID: "q1", Selected: []string{"b"}, Other: "  custom  "}, {ID: "q2", Selected: []string{"i", "u"}}}
+	out := decode[apitypes.PermissionRequest](t, p.expect(200, "POST", path, map[string]any{"decision": "approve", "answers": items}))
+	items[0].Other = "custom"
+	want := &executor.RuntimeQuestionAnswer{Answers: items}
+	got := wait(t, answer)
+	if !got.Approved || got.Cancelled || !reflect.DeepEqual(got.QuestionAnswer, want) || !reflect.DeepEqual(out.QuestionAnswer, want) || out.State != "approved" ||
+		out.AnsweredVia == nil || *out.AnsweredVia != executor.AnsweredThisComputer || p.question(req.ID).Question.State != "answered" {
+		t.Fatalf("answer: %+v, runtime: %+v", out, got.QuestionAnswer)
+	}
+	p.expect(409, "POST", path, map[string]any{"decision": "reject"})
+	req, answer = p.askRequest(t.Context(), formRequest())
+	p.question(req.ID)
+	out = decode[apitypes.PermissionRequest](t, p.expect(200, "POST", "/permission-requests/"+req.ID.String()+"/answer", map[string]any{"decision": "reject", "reason": "skip"}))
+	got = wait(t, answer)
+	if got.Approved || got.Cancelled || got.QuestionAnswer != nil || out.State != "rejected" || out.QuestionAnswer != nil || p.question(req.ID).Question.State != "answered" {
+		t.Fatalf("skip: %+v, runtime: %+v", out, got)
+	}
+}
+
+func TestRuntimeQuestionFirstAnswer(t *testing.T) {
+	p := newPermissionEnv(t)
+	for _, tc := range []struct {
+		name            string
+		inbox           bool
+		body            map[string]string
+		selected, other string
+	}{
+		{"number", true, map[string]string{"text": "2"}, "b", ""},
+		{"label", true, map[string]string{"text": "Blue"}, "b", ""},
+		{"custom", true, map[string]string{"text": "  Green "}, "", "Green"},
+		{"first", true, map[string]string{"optionId": "1"}, "a", ""},
+		{"skip", true, map[string]string{"optionId": "2", "text": "skip"}, "", ""},
+		{"reason", false, map[string]string{"decision": "approve", "reason": "b"}, "b", ""},
+		{"text", false, map[string]string{"decision": "approve", "reason": "Elsewhere"}, "", "Elsewhere"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, ch := p.askRequest(t.Context(), formRequest())
+			q := p.question(req.ID)
+			if tc.inbox {
+				p.expect(201, "POST", "/inbox/messages/"+q.ID.String()+"/reply", tc.body)
+			} else {
+				p.expect(200, "POST", "/permission-requests/"+req.ID.String()+"/answer", tc.body)
+			}
+			got := wait(t, ch)
+			if tc.selected == "" && tc.other == "" {
+				if got.Approved || got.Cancelled || got.QuestionAnswer != nil {
+					t.Fatalf("skip: %+v", got)
+				}
+				return
+			}
+			item := executor.RuntimeQuestionItemAnswer{ID: "q1", Other: tc.other}
+			if tc.selected != "" {
+				item.Selected = []string{tc.selected}
+			}
+			if !got.Approved || !reflect.DeepEqual(got.QuestionAnswer, &executor.RuntimeQuestionAnswer{Answers: []executor.RuntimeQuestionItemAnswer{item}}) {
+				t.Fatalf("answer: %+v", got.QuestionAnswer)
+			}
+		})
+	}
+}
+
+func TestRuntimeQuestionCancelled(t *testing.T) {
+	p := newPermissionEnv(t)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	req, ch := p.askRequest(ctx, formRequest())
+	p.question(req.ID)
+	cancel(executor.CancelReplyStopped)
+	if got := wait(t, ch); !got.Cancelled || got.QuestionAnswer != nil || p.question(req.ID).Question.State != "expired" {
+		t.Fatalf("cancel: %+v", got)
 	}
 }
