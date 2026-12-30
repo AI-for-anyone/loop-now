@@ -8,6 +8,7 @@ import { Navigate, type RouteObject } from 'react-router'
 import { AgentDetail } from '@/features/agents/AgentDetail'
 import { AgentPage } from '@/features/agents/AgentPage'
 import { AgentsIndex, AgentsPage } from '@/features/agents/AgentsPage'
+import { AgentAvatars } from '@/features/avatar/AgentAvatars'
 import { InboxRedirect } from '@/features/console-inbox/InboxRedirect'
 import { IdentitiesPage } from '@/features/identities/IdentitiesPage'
 import { OverviewPage } from '@/features/overview/OverviewPage'
@@ -54,9 +55,8 @@ const agentsRoute = (): RouteObject => ({
   ],
 })
 
-export const routes: RouteObject[] = [
-  // Device pairing runs outside AppLayout so opening /pair#<code> on the remote door never fires authenticated console requests first.
-  { path: '/pair', element: <PairPage />, errorElement: <RouteErrorBoundary /> },
+// The pages that show Agents.
+const pages: RouteObject[] = [
   // One drawing in a browser tab of its own, without the console around it.
   { path: '/drawings/:drawingId?', element: <DrawingPage />, errorElement: <RouteErrorBoundary /> },
   {
@@ -113,4 +113,10 @@ export const routes: RouteObject[] = [
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
+]
+
+export const routes: RouteObject[] = [
+  // Device pairing runs outside AppLayout and AgentAvatars so opening /pair#<code> on the remote door never fires authenticated console requests first.
+  { path: '/pair', element: <PairPage />, errorElement: <RouteErrorBoundary /> },
+  { element: <AgentAvatars />, children: pages },
 ]

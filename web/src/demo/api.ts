@@ -170,10 +170,25 @@ function emptyStats(): Schemas['StatsReport'] {
 const folder = (path: string) => ({ path, realPath: path })
 const noEntries = (request: DemoRequest) => ({ path: request.query.get('path') ?? '', entries: [], nextCursor: null })
 
+// The monsters chosen in the demo. Pictures are refused like any other change: the page has nowhere to serve them from.
+const avatars = new Map<string, Schemas['AgentAvatar']>()
+
+const put: [string, Handler][] = [
+  ['/agents/:agentId/avatar', (r) => {
+    if (!agentOf(r)) return notFound()
+    const { agentId } = r.params
+    const avatar: Schemas['AgentAvatar'] = { agentId, face: (r.body as Schemas['AgentAvatarInput']).face, picture: null }
+    if (avatar.face) avatars.set(agentId, avatar)
+    else avatars.delete(agentId)
+    return json(avatar)
+  }],
+]
+
 const get: [string, Handler][] = [
   ['/context', () => json(context)],
   ['/health', () => json({ ok: true, database: { ok: true, error: null, walBytes: { data: 0, events: 0 }, walWarning: false } })],
   ['/computer', () => json({ name: sample.computerName, defaultName: sample.computerName, custom: false } satisfies Schemas['Computer'])],
+  ['/agent-avatars', () => json({ avatars: [...avatars.values()] } satisfies Schemas['AgentAvatarList'])],
   ['/drawings', () => json({ drawings: [] })],
   ['/projects', () => json({ projects: [project] })],
   ['/projects/:projectId', (r) => (r.params.projectId === ids.project ? json(project) : notFound())],
@@ -365,12 +380,13 @@ function compile(pattern: string) {
 const routes = {
   GET: get.map(([pattern, handler]) => ({ match: compile(pattern), handler })),
   POST: post.map(([pattern, handler]) => ({ match: compile(pattern), handler })),
+  PUT: put.map(([pattern, handler]) => ({ match: compile(pattern), handler })),
 }
 
 // Answers one request to the API, given its path under the API base (for example /agents/…/messages).
 export function handle(method: string, path: string, query: URLSearchParams, body: unknown): Response {
   const verb = method.toUpperCase()
-  const table = verb === 'GET' || verb === 'HEAD' ? routes.GET : verb === 'POST' ? routes.POST : []
+  const table = verb === 'GET' || verb === 'HEAD' ? routes.GET : verb === 'POST' ? routes.POST : verb === 'PUT' ? routes.PUT : []
   for (const route of table) {
     const params = route.match(path)
     if (params) return route.handler({ method: verb, path, query, params, body })

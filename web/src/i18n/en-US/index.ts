@@ -1,6 +1,7 @@
 import type { Messages } from '..'
 import { agentDrawings } from './agent-drawings'
 import { agents, createAgent } from './agents'
+import { avatar } from './avatar'
 import { background } from './background'
 import { browser } from './browser'
 import { app, connection } from './app'
@@ -47,6 +48,7 @@ export const enUS: Messages = {
   connection,
   errors,
   agents,
+  avatar,
   projects,
   createAgent,
   folders,

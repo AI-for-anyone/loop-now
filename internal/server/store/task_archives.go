@@ -109,11 +109,11 @@ func (s *Store) TaskArchiveOf(ctx context.Context, runtime uuid.UUID) (TaskArchi
 	return DecodeTaskArchive(data)
 }
 
-// blobUsers are the columns that refer to blobs.
+// blobUsers are the columns that refer to blobs; one that is missing here loses its blobs.
 var blobUsers = [][2]string{
 	{"agent_folder_files", "blob_sha256"}, {"agent_skill_files", "blob_sha256"}, {"skill_template_files", "blob_sha256"},
 	{"inbox_attachments", "sha256"}, {"task_archives", "blob_sha256"}, {"task_artifacts", "blob_sha256"},
-	{"message_images", "blob_sha"}, {"tool_images", "blob_sha256"},
+	{"message_images", "blob_sha"}, {"tool_images", "blob_sha256"}, {"agent_avatars", "blob_sha256"},
 }
 
 // dropBlobIfUnusedTx deletes a blob nothing refers to any more.

@@ -3058,6 +3058,10 @@ components:
 - terminal_limit: the most terminals that may run at once (8) are running (409)
 - drawing_unreadable: the file of the drawing cannot be read as a drawing now (it is something else, or only half written); it was left as it is (409)
 - working_folder_missing: the folder the person picked for the Agent (Agent.workingDirectory) is not a folder on this computer any more (409)
+- not_a_picture: what is at the address of a picture is something else, usually a web page (422)
+- picture_refused: the site has no picture for us at this address: it refused, has nothing there, or redirects without end (422)
+- picture_unreachable: the address of a picture gave no answer, or not in time (422)
+- picture_address_not_allowed: the address of a picture leads to this computer or its local network (422)
 - internal_error: internal server error (500)
 ",
         "enum": [
@@ -3128,6 +3132,10 @@ components:
           "terminal_limit",
           "drawing_unreadable",
           "working_folder_missing",
+          "not_a_picture",
+          "picture_refused",
+          "picture_unreachable",
+          "picture_address_not_allowed",
           "background_task_not_found",
           "background_task_ended",
           "permission_request_answered",
