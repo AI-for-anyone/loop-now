@@ -75,7 +75,7 @@ Public, all regions. Free.
 
 ## Review notes (optional field "Notes for the reviewer")
 
-> The extension needs the Loop Now app (open source, https://github.com/AI-for-anyone/loop-now) running on the same
+> The extension needs the Loop Now app (source on GitHub, https://github.com/AI-for-anyone/loop-now) running on the same
 > computer; without it the popup says "Not set up". To try it: install Loop Now, open Settings › Browser, click
 > "Get a code", then enter the address and code in the extension's popup. An Agent in Loop Now with "Can use Chrome" on
 > can then open pages in the "Loop Now" tab group; in its default (supervised) mode every action that opens a site, clicks

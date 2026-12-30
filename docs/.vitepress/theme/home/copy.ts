@@ -269,10 +269,10 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       altServer: 'Server bundle (macOS / Linux)'
     },
     open: {
-      title: 'Open source, all of it.',
+      title: 'Source on GitHub, all of it.',
       lead: "The code is on GitHub. If it's useful to you, a star is the best support.",
       rows: [
-        { name: 'License', body: 'MIT-0 (MIT No Attribution). Read it, change it, use it in your own projects.' },
+        { name: 'License', body: 'MITNC-1.0 (MIT + NO CLAUDE). MIT terms for everyone except Anthropic — read it, change it, use it in your own projects.' },
         { name: 'Where it runs', body: 'Your computer. Conversations, files and logins stay there, and no keys go to anyone.' },
         {
           name: 'Plugins',
@@ -286,7 +286,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
     },
     final: { title: 'Put them to work.', agent: 'Let your agent install it' },
     footer: {
-      tagline: 'A local, open-source workspace where your coding agents work as a team.',
+      tagline: 'A local, source-available workspace where your coding agents work as a team.',
       product: 'Product',
       download: 'Download for Mac',
       android: 'Android app',
@@ -306,7 +306,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       contributing: 'Contributing',
       other: '中文',
       privacy: 'Privacy',
-      license: 'MIT-0 · Loop Now contributors'
+      license: 'MITNC-1.0 · Loop Now contributors'
     }
   },
   zh: {
@@ -453,10 +453,10 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       altServer: '服务端发行包（macOS / Linux）'
     },
     open: {
-      title: '全部开源',
+      title: '源码全部公开',
       lead: '代码都在 GitHub 上。觉得有用，点一颗星就是最大的支持。',
       rows: [
-        { name: '许可', body: 'MIT-0（免署名 MIT）。随便看、随便改、随便用在自己的项目里。' },
+        { name: '许可', body: 'MITNC-1.0（MIT + NO CLAUDE）。除 Anthropic 外，谁都能按 MIT 条款随便看、随便改、用在自己的项目里。' },
         { name: '跑在哪', body: '你自己的电脑。对话、文件、登录都留在本机，不用把钥匙交给别人。' },
         { name: '插件', body: '事件、审批、账号、通知都能接，打成一个有版本的包。规范公开，自己写一个也不难。' },
         { name: '怎么做的', body: '就是用 Loop Now 做的。欢迎提问题、提 PR、写插件。' }
@@ -467,7 +467,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
     },
     final: { title: '现在就开工', agent: '让 Agent 帮你装' },
     footer: {
-      tagline: '开源、本机运行的工作台，让你的编程 Agent 组成一个团队一起干活。',
+      tagline: '源码公开、本机运行的工作台，让你的编程 Agent 组成一个团队一起干活。',
       product: '产品',
       download: '下载 Mac 版',
       android: '安卓 App',
@@ -487,7 +487,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       contributing: '参与贡献',
       other: 'English',
       privacy: '隐私说明',
-      license: 'MIT-0 · Loop Now contributors'
+      license: 'MITNC-1.0 · Loop Now contributors'
     }
   }
 }
