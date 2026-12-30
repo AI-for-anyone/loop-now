@@ -685,6 +685,59 @@ describe('drawings in the browser', () => {
   const alt = (code: string, target: Window | Element = window) => fireEvent.keyDown(target, { code, altKey: true })
   const stored = (storage = sessionStorage) => JSON.parse(storage.getItem(key)!)
 
+  it('reorders drawing tabs without navigating and remembers the new shortcuts', async () => {
+    const last = makeDrawing({ name: 'Last' })
+    const all = [...drawings, last]
+    const ids = all.map(({ id }) => id)
+    sessionStorage.setItem(key, JSON.stringify({ ids }))
+    const options = { drawings: all, path: page(plan.id) }
+    const view = await setup(options)
+    await editor('Plan')
+    const button = tab(/Last/)
+    const strip = button.parentElement!.parentElement!
+    Object.defineProperties(strip, { scrollWidth: { value: 400 }, clientWidth: { value: 300 } })
+    strip.getBoundingClientRect = () => new DOMRect(0, 0, 300, 32)
+    Array.from(strip.children).forEach((item, i) => {
+      item.getBoundingClientRect = () => new DOMRect(i * 100, 0, 100, 32)
+    })
+    const drag = (target: Element, pointerType = 'mouse', cancel = false) => {
+      const pointer = { pointerType, pointerId: 1, button: 0 }
+      fireEvent.pointerDown(target, { ...pointer, clientX: 350 })
+      fireEvent.pointerMove(window, { ...pointer, clientX: 140 })
+      if (cancel) fireEvent.keyDown(window, { key: 'Escape' })
+      fireEvent.pointerUp(window, { ...pointer, clientX: 140 })
+    }
+    drag(button, 'touch')
+    drag(button.nextElementSibling!)
+    fireEvent.doubleClick(tab(/Plan/))
+    const input = screen.getByRole('textbox', { name: text.rename.name })
+    drag(input)
+    fireEvent.keyDown(input, { key: 'Escape' })
+    drag(button, 'mouse', true)
+    fireEvent.click(button)
+    expect(stored().ids).toEqual(ids)
+    drag(button)
+    fireEvent.click(button)
+    expect(view.router.state.location.pathname).toBe(options.path)
+    const order = [plan.id, last.id, progress.id, second.id]
+    expect(stored().ids).toEqual(order)
+    expect(stored(localStorage).ids).toEqual(order)
+    fireEvent.wheel(strip, { deltaY: 80 })
+    expect(strip.scrollLeft).toBe(80)
+    view.unmount()
+    await setup(options)
+    await editor('Plan')
+    alt('Digit2')
+    await editor('Last')
+    const focused = tab(/Last/)
+    focused.focus()
+    fireEvent.keyDown(focused, { key: 'ArrowLeft', altKey: true })
+    expect(focused).toHaveFocus()
+    expect(stored().ids[0]).toBe(last.id)
+    fireEvent.keyDown(window, { key: 'ArrowRight', altKey: true, shiftKey: true })
+    expect(stored().ids).toEqual(order)
+  })
+
   it('seeds a new window from local storage and waits for the list before removing missing drawings', async () => {
     localStorage.setItem(key, JSON.stringify({ ids: [second.id, 'missing'], lastProjectId: beta.id }))
     const { router, send } = await start(page(plan.id), false)
