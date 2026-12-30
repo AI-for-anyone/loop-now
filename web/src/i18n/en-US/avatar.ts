@@ -6,7 +6,7 @@ export const avatar: Messages['avatar'] = {
   source: 'What the avatar is',
   picture: 'Picture',
   monster: 'Monster',
-  drop: 'Paste a picture, or drop it here',
+  drop: 'Paste or drop a picture',
   dropNow: 'Let go to use it',
   chooseFile: 'Choose…',
   choosePhoto: 'Choose a picture',
@@ -32,7 +32,7 @@ export const avatar: Messages['avatar'] = {
   preview: 'On the left side',
   atRest: 'At rest',
   atWork: 'At work',
-  backToOwn: 'Back to its own monster',
+  backToOwn: 'Back to its own',
   save: 'Use this',
   saving: 'Saving',
   problems: {

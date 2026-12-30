@@ -15,9 +15,10 @@ export function CutView({ picture, cut, ground, side, className }: { picture: Pi
   return <canvas ref={canvas} aria-hidden="true" width={side} height={side} className={cn('block shrink-0 rounded-[22%]', className)} />
 }
 
+// In parts of the square's side.
 interface Point { x: number; y: number }
 const between = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
-const apart = (a: Point, b: Point) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
+const apart = (a: Point, b: Point) => Math.max(0.01, Math.hypot(a.x - b.x, a.y - b.y))
 
 const KEY_STEPS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 

@@ -202,6 +202,7 @@ export function AvatarDialog({ agent, onClose }: { agent: { id: string; name: st
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent
         kind="edit"
+        paperClassName="max-sm:pb-0"
         className="focus-visible:shadow-none sm:max-w-[580px]"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
@@ -215,7 +216,8 @@ export function AvatarDialog({ agent, onClose }: { agent: { id: string; name: st
           <DialogDescription className="truncate">{agent.name}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-6 max-sm:gap-4 sm:grid-cols-[176px_minmax(0,1fr)]">
+        {/* As high as its highest state on a computer, so that the dialog does not jump while the person chooses. */}
+        <div className="grid content-start gap-6 max-sm:gap-4 sm:min-h-[272px] sm:grid-cols-[176px_minmax(0,1fr)]">
           <div className="grid min-w-0 content-start justify-items-center gap-2">
             {tab === 'picture' && work ? (
               <Cutter picture={work.picture} cut={work.cut} ground={work.ground} touch={touch} onChange={(cut) => setWork({ ...work, cut })} />
@@ -339,7 +341,7 @@ export function AvatarDialog({ agent, onClose }: { agent: { id: string; name: st
           <div data-avatar-preview className="grid grid-cols-2 gap-1 rounded-card border border-hairline bg-sidebar-bg p-1.5">
             {[false, true].map((busy) => (
               <span key={String(busy)} className="flex h-8 min-w-0 items-center gap-2 px-2 text-[13px] text-sidebar-fg">
-                {shown(256, cn('size-5', !busy && 'opacity-75 grayscale'))}
+                {shown(60, cn('size-5', !busy && 'opacity-75 grayscale'))}
                 <span className="min-w-0 truncate">{agent.name}</span>
                 <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[12px] text-sidebar-muted">
                   {busy && <Spinner />}
@@ -351,7 +353,7 @@ export function AvatarDialog({ agent, onClose }: { agent: { id: string; name: st
         </div>
 
         {/* On a phone the buttons stay in view while the rest scrolls. */}
-        <DialogFooter className="items-center max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-[18px] max-sm:-mb-6 max-sm:bg-surface-elevated max-sm:px-[18px] max-sm:pb-4 max-sm:rounded-b-dialog">
+        <DialogFooter className="items-center max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-[18px] max-sm:bg-surface-elevated max-sm:px-[18px] max-sm:pb-4 max-sm:rounded-b-dialog">
           {failure ? (
             <p role="alert" className="mr-auto min-w-0 flex-1 basis-40 text-[12.5px] leading-[1.5] text-red-text">
               {failure}
