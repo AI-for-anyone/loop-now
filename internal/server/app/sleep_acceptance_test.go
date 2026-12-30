@@ -320,18 +320,21 @@ func TestSleepAppRetireAndOwnerDeletionRejectOldTimer(t *testing.T) {
 			t.Fatal(e)
 		}
 		time.Sleep(250 * time.Millisecond)
-		run, e := s.a.Store.GetRun(ctx, wake)
-		if e != nil || run.Status != "interrupted" || run.EndReason != "sleep_invalidated" {
-			t.Fatal("old queued timer not invalidated", run, e)
+		if _, err := s.a.Store.GetRun(ctx, wake); !store.IsNotFound(err) {
+			t.Fatalf("the queued timer run should have been deleted: %v", err)
+		}
+		var state, reason string
+		if err := s.a.Store.Pool.QueryRow(ctx, `SELECT state,end_reason FROM agent_sleeps WHERE id=$1 AND wake_run_id IS NULL`, receipt.Sleep.ID).Scan(&state, &reason); err != nil || state != "cancelled" || reason != "owner_deleted" {
+			t.Fatalf("old timer not cancelled: %s, %s, %v", state, reason, err)
 		}
 		var total int
-		if e = s.a.Store.Pool.QueryRow(ctx, `SELECT count(*) FROM runs WHERE agent_id=$1`, a.ID).Scan(&total); e != nil || total != 2 {
+		if e = s.a.Store.Pool.QueryRow(ctx, `SELECT count(*) FROM runs WHERE agent_id=$1`, a.ID).Scan(&total); e != nil || total != 0 {
 			t.Fatal("deleted owner revived", total, e)
 		}
 		if s.a.Executor.Process(a.ID).State != "stopped" {
 			t.Fatal("deleted owner started Pi")
 		}
-		t.Logf("case=owner-delete sleepId=%s originalWakeAt=%s wakeRunId=%s PiPrompts=1 timerStatus=interrupted", receipt.Sleep.ID, originalWake.Format(time.RFC3339Nano), wake)
+		t.Logf("case=owner-delete sleepId=%s originalWakeAt=%s wakeRunId=%s PiPrompts=1 timerStatus=deleted", receipt.Sleep.ID, originalWake.Format(time.RFC3339Nano), wake)
 	})
 }
 
@@ -561,7 +564,7 @@ func TestSleepAppProjectDeletionCancelsOldSleep(t *testing.T) {
 		t.Fatal("project sleep not cancelled", state, reason, e)
 	}
 	var total int
-	if e = s.a.Store.Pool.QueryRow(ctx, `SELECT count(*) FROM runs WHERE agent_id=$1`, a.ID).Scan(&total); e != nil || total != 1 {
+	if e = s.a.Store.Pool.QueryRow(ctx, `SELECT count(*) FROM runs WHERE agent_id=$1`, a.ID).Scan(&total); e != nil || total != 0 {
 		t.Fatal("project timer revived", total, e)
 	}
 	if _, e = s.a.Store.RequestSleep(ctx, p, sleepmodel.Input{ActionID: uuid.New(), RunID: source.ID, Seconds: 1}, 1000); e == nil {

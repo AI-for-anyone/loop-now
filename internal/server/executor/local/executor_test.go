@@ -736,7 +736,9 @@ func TestSessionMissing(t *testing.T) {
 	id := h.agent(nil)
 	h.exec(id, "one")
 	recorded := h.src.recorded[id]
-	_ = h.e.Release(context.Background(), id) // stop the process
+	if stopped, err := h.e.StopIdle(t.Context(), id, stopConsoleReload); err != nil || !stopped {
+		t.Fatalf("stop the idle process before removing its session: %v, %v", stopped, err)
+	}
 	if err := os.Remove(recorded); err != nil {
 		t.Fatal(err)
 	}
