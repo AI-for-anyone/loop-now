@@ -106,12 +106,14 @@ func (s *Store) ProgressFacts(ctx context.Context, projectID uuid.UUID, since ti
 			open[t.ID] = len(out)
 			out = append(out, ProgressTask{ID: t.ID, Number: t.Number, Title: t.Title, Created: t.CreatedAt, Progress: r.Progress, Record: r})
 		}
-		// An approval's own Inbox message is left out: the approval itself is there.
-		rows, err = tx.Query(ctx, `SELECT task_id, NULL FROM permission_requests WHERE state = 'pending' AND task_id IN (SELECT id FROM task_records WHERE project_id = $1 AND ended_at IS NULL)
-			UNION ALL SELECT * FROM (SELECT i.task_id, substr(m.text, 1, 2000) FROM inbox_questions q CROSS JOIN inbox_messages m ON m.id = q.message_id JOIN task_instances i ON i.id = m.from_runtime_id
+		// Keep runtime and Inbox questions in asking order. A request's own Inbox message is left out.
+		rows, err = tx.Query(ctx, `SELECT task_id, question FROM (
+			SELECT task_id, CASE WHEN kind = 'question' THEN substr(title, 1, 2000) END AS question, created_at, id
+				FROM permission_requests WHERE state = 'pending' AND task_id IN (SELECT id FROM task_records WHERE project_id = $1 AND ended_at IS NULL)
+			UNION ALL SELECT i.task_id, substr(m.text, 1, 2000), m.created_at, m.id FROM inbox_questions q CROSS JOIN inbox_messages m ON m.id = q.message_id JOIN task_instances i ON i.id = m.from_runtime_id
 				WHERE q.state = 'open' AND q.expires_at > now() AND m.to_kind = 'console' AND i.task_id IN (SELECT id FROM task_records WHERE project_id = $1 AND ended_at IS NULL)
 					AND NOT EXISTS (SELECT 1 FROM permission_requests p WHERE p.question_message_id = q.message_id)
-				ORDER BY m.created_at, m.id)`, projectID)
+			) ORDER BY created_at, id`, projectID)
 		if err != nil {
 			return err
 		}

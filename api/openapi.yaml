@@ -1281,9 +1281,10 @@ paths:
       tags: [conversation]
       operationId: answerPermissionRequest
       x-access: console
-      summary: Approve or reject a pending permission request
+      summary: Answer a pending permission request or runtime question
       description: |
-        The runtime is told at once and the reply goes on; a rejection's reason is given to the runtime. The request's
+        The runtime is told at once and the reply goes on. For a runtime question, approve submits the answers and
+        reject skips the form. For a permission, a rejection's reason is given to the runtime. The request's
         Inbox question closes. 409 `permission_request_answered` (details PermissionRequestAnsweredDetails) when it
         was answered (from the chat or the Inbox) or cancelled already; 404 when there is no such request.
       requestBody:
@@ -15024,10 +15025,10 @@ components:
 
     PermissionRequest:
       description: |
-        Something an Agent's runtime asked to do in a mode other than full, waiting for a person. It is shown in the
+        An action awaiting approval or a runtime question awaiting an answer, including in full mode. It is shown in the
         Agent's chat (or the task node's) and sent to the console's Inbox as a question of kind permission; the first
         answer counts. Stopping the reply, the reply ending otherwise or the runtime's process exiting cancels the
-        requests still pending (the runtime is told no).
+        requests still pending.
       type: object
       required: [id, agentId, runId, taskId, nodeRunId, runtime, kind, title, detail, createdAt, state, answeredAt, answeredVia, reason, browser, manage]
       additionalProperties: false
@@ -15040,8 +15041,8 @@ components:
         runtime: { $ref: "#/components/schemas/AgentRuntime" }
         kind:
           type: string
-          enum: [command, file_change, tool, network, other, manage]
-          description: command, a shell command; file_change, changing files; tool, another tool (an MCP tool, a web fetch); network, network access outside the sandbox; other, anything else; manage, an Agent creating, changing or deleting a project or an Agent through loopctl (see manage)
+          enum: [command, file_change, tool, network, other, manage, question]
+          description: command, a shell command; file_change, changing files; tool, another tool (an MCP tool, a web fetch); network, network access outside the sandbox; other, anything else; manage, an Agent creating, changing or deleting a project or an Agent through loopctl (see manage); question, a form from the runtime
         title: { type: string, description: "What is asked, in a short line (as the runtime says it; for manage, as Loop Now says it)" }
         detail:
           type: [string, "null"]
@@ -15082,6 +15083,67 @@ components:
           anyOf:
             - $ref: "#/components/schemas/PermissionManage"
             - type: "null"
+        question:
+          description: The form for kind question, in display order.
+          $ref: "#/components/schemas/RuntimeQuestion"
+        questionAnswer:
+          description: Present on an answered (approved) runtime question. Rejected means skipped.
+          $ref: "#/components/schemas/RuntimeQuestionAnswer"
+
+    RuntimeQuestion:
+      type: object
+      required: [questions]
+      additionalProperties: false
+      properties:
+        questions:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/RuntimeQuestionItem" }
+
+    RuntimeQuestionItem:
+      type: object
+      required: [id, question, multiSelect, allowOther, options]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        question: { type: string }
+        multiSelect: { type: boolean }
+        allowOther: { type: boolean, description: "Whether the person may write a free-form answer." }
+        options:
+          type: array
+          description: Empty for a text field.
+          items: { $ref: "#/components/schemas/RuntimeQuestionOption" }
+
+    RuntimeQuestionOption:
+      type: object
+      required: [id, label]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        label: { type: string }
+
+    RuntimeQuestionAnswer:
+      type: object
+      required: [answers]
+      additionalProperties: false
+      properties:
+        answers:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/RuntimeQuestionItemAnswer" }
+
+    RuntimeQuestionItemAnswer:
+      type: object
+      required: [id]
+      additionalProperties: false
+      properties:
+        id: { type: string, description: "The question ID." }
+        selected:
+          type: array
+          uniqueItems: true
+          description: Option IDs for this question, at most one unless multiSelect is true.
+          items: { type: string }
+        other: { type: string, maxLength: 4000, description: "Free text when allowOther is true." }
 
     PermissionManage:
       description: |
@@ -15402,7 +15464,7 @@ components:
         type: { type: string, enum: [permission_request] }
         at: { type: string, format: date-time }
         requestId: { type: string, format: uuid }
-        kind: { type: string, enum: [command, file_change, tool, network, other, manage] }
+        kind: { type: string, enum: [command, file_change, tool, network, other, manage, question] }
         title: { type: string }
         state: { type: string, enum: [pending, approved, rejected, cancelled] }
         answeredAt: { type: [string, "null"], format: date-time }
@@ -15674,7 +15736,11 @@ components:
         reason:
           type: string
           maxLength: 4000
-          description: With reject, what the runtime is told (why, or what to do instead)
+          description: With reject on an action, why or what to do instead. With approve on a question and no answers, the first question's option ID, label or free text.
+        answers:
+          type: array
+          description: For approve on a runtime question. Provide at least one selected option or nonblank text across the form. Use reject to skip the entire form.
+          items: { $ref: "#/components/schemas/RuntimeQuestionItemAnswer" }
 
     SsePermissionRequestsUpdated:
       description: The Agent's pending permission requests, oldest first (the full list, as AgentStatus.permissionRequests)
@@ -17692,9 +17758,10 @@ components:
       properties:
         kind:
           description: |
-            Present only on a question that asks the console to approve something an Agent's runtime wants to do (a
-            permission request, see PermissionRequest): its options are Approve and Reject, a typed answer rejects and
-            tells the Agent why, and answering it answers the request. Such a question does not expire while the
+            Links to a PermissionRequest. For an action the options are Approve and Reject, and a typed answer rejects
+            with a reason. For a runtime question, Reject skips the form, Approve alone selects the first option
+            (or skips if there is none), and a typed reply answers the first question by label, number or free text.
+            Answering here answers the request. Such a question does not expire while the
             request is pending, and closes when the request is answered elsewhere or cancelled.
           type: string
           enum: [permission]

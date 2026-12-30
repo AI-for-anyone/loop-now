@@ -12,6 +12,7 @@ import { browserAsks } from './approval-words'
 import { ManageRequestCard } from './ManageRequestCard'
 import { PermissionDetail } from './PermissionDetail'
 import { PermissionModeIcon } from './PermissionModePicker'
+import { RuntimeQuestionCard } from './RuntimeQuestionCard'
 import { usePermissionAnswer, type Decision } from './usePermissionAnswer'
 
 type Request = Schemas['PermissionRequest']
@@ -31,6 +32,7 @@ type CardProps = {
 // A request waiting for a person. An Agent changing projects or Agents (kind manage) has a card of its own that shows exactly what changes.
 export function PermissionRequestCard(props: CardProps) {
   const { request } = props
+  if (request.kind === 'question') return <RuntimeQuestionCard key={request.id} {...props} />
   if (request.kind === 'manage' && request.manage) return <ManageRequestCard request={request} manage={request.manage} layout={props.layout} />
   return <ActionRequestCard {...props} />
 }

@@ -963,6 +963,27 @@ describe('Approving on the card', () => {
     return { ...view, answers }
   }
 
+  it('opens a runtime question as a question and sends a numbered choice', async () => {
+    const answers: unknown[] = []
+    const message = makeInboxMessage({ ...asked(), text: 'Permission request (in a reply, question): Which color?', preview: 'Permission request (in a reply, question): Which color?' })
+    const runtime: Schemas['PermissionRequest'] = { ...request, kind: 'question', question: { questions: [{ id: 'q', question: 'Which color?', multiSelect: false, allowOther: true, options: [{ id: 'b', label: 'Blue' }] }] } }
+    const { user } = setup({
+      messages: [message],
+      handlers: [
+        http.get(apiUrl(`/agents/${main.id}/status`), () => HttpResponse.json(makeStatus(main.id, { permissionRequests: [runtime] }))),
+        http.post(apiUrl(`/permission-requests/${request.id}/answer`), async ({ request: sent }) => {
+          answers.push(await sent.json())
+          return HttpResponse.json({ ...runtime, state: 'approved' })
+        }),
+      ],
+    })
+    expect(await waitingList()).toHaveTextContent('Asks you')
+    await press(user)
+    await within(card()).findByText('Skip')
+    await user.keyboard('1')
+    await waitFor(() => expect(answers).toEqual([{ decision: 'approve', answers: [{ id: 'q', selected: ['b'] }] }]))
+  })
+
   it('shows the command in full; Enter and Space on the opened card approve nothing, the button does', async () => {
     const { user, answers } = await open()
     expect(within(card()).getByText('git push origin main --force-with-lease')).toBeInTheDocument()

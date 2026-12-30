@@ -1,4 +1,4 @@
-// Package permissions keeps what an Agent's runtime asks to do in a permission mode other than full, asks the console
+// Package permissions keeps actions awaiting approval and runtime questions in any mode, asks the console
 // about it (the Agent's chat, the task node, and an Inbox question), and gives the runtime the first answer.
 package permissions
 
@@ -23,7 +23,7 @@ import (
 // that question as the console.
 type Inbox interface {
 	AskPermission(ctx context.Context, from store.Party, requestID uuid.UUID, text string) (uuid.UUID, error)
-	AnswerPermission(ctx context.Context, questionID uuid.UUID, approve bool, reason string) error
+	AnswerPermission(ctx context.Context, questionID uuid.UUID, reply store.PermissionReply) error
 }
 
 // Service implements executor.PermissionAsker.
@@ -66,7 +66,6 @@ func (s *Service) AskPermission(ctx context.Context, q executor.PermissionAsk) e
 	}
 	wake := s.register(req.ID)
 	defer s.unregister(req.ID)
-	s.changed(req)
 	if s.Inbox != nil {
 		// A task step asks as its task instance (q.AgentID), so the question belongs to the task and its node.
 		from := store.AgentParty(req.AgentID)
@@ -77,6 +76,7 @@ func (s *Service) AskPermission(ctx context.Context, q executor.PermissionAsk) e
 			s.log().Warn("could not ask the console about a permission request", "request", req.ID, "err", err)
 		}
 	}
+	s.changed(req)
 	poll := s.Poll
 	if poll <= 0 {
 		poll = 500 * time.Millisecond
@@ -127,7 +127,9 @@ func (s *Service) build(ctx context.Context, q executor.PermissionAsk) (store.Pe
 		id = uuid.Must(uuid.NewV7())
 	}
 	r := store.PermissionRequest{ID: id, AgentID: q.AgentID, Runtime: q.Runtime, Kind: q.Kind, Title: q.Title}
-	if r.Title == "" {
+	if r.Kind == executor.PermissionQuestion {
+		r.Question, r.Title = q.Question, q.Question.Title()
+	} else if r.Title == "" {
 		r.Title = "Use a tool"
 	}
 	if q.Detail != "" {
@@ -179,7 +181,7 @@ func (s *Service) Record(ctx context.Context, q executor.PermissionAsk) (store.P
 // Answer answers a pending request once, from the chat (or anything but the Inbox, which answers its question), via
 // this computer or remote: it answers the request's Inbox question as the console would, so both show the same answer.
 // A request no longer pending is a conflict carrying it.
-func (s *Service) Answer(ctx context.Context, id uuid.UUID, approve bool, reason, via string) (store.PermissionRequest, error) {
+func (s *Service) Answer(ctx context.Context, id uuid.UUID, approve bool, reason, via string, answers ...executor.RuntimeQuestionItemAnswer) (store.PermissionRequest, error) {
 	r, err := s.Store.GetPermissionRequest(ctx, id)
 	if err != nil {
 		return r, err
@@ -187,22 +189,28 @@ func (s *Service) Answer(ctx context.Context, id uuid.UUID, approve bool, reason
 	if r.State != "pending" {
 		return r, Answered(r)
 	}
+	reply := store.PermissionReply{Approve: approve, Via: via}
+	if r.Kind == executor.PermissionQuestion {
+		if approve {
+			reply.QuestionAnswer, err = store.QuestionReply(r.Question, answers, reason, false)
+			if err != nil {
+				return r, err
+			}
+		}
+	} else if len(answers) > 0 {
+		return r, apperr.Invalid("answers", "Only runtime questions take answers.")
+	} else if !approve {
+		reply.Reason = reason
+	}
 	if r.QuestionID != nil && s.Inbox != nil {
-		if err := s.Inbox.AnswerPermission(ctx, *r.QuestionID, approve, reason); err != nil {
+		if err := s.Inbox.AnswerPermission(ctx, *r.QuestionID, reply); err != nil {
 			if cur, gerr := s.Store.GetPermissionRequest(ctx, id); gerr == nil && cur.State != "pending" {
 				return cur, Answered(cur)
 			}
 			return r, err
 		}
-		if err := s.Store.SetPermissionAnsweredVia(ctx, id, via); err != nil {
-			s.log().Warn("could not record how a permission request was answered", "request", id, "err", err)
-		}
 	} else {
-		var why *string
-		if reason = strings.TrimSpace(reason); reason != "" {
-			why = &reason
-		}
-		if _, err := s.Store.AnswerPermissionRequest(ctx, id, approve, why, via); err != nil {
+		if _, err := s.Store.AnswerPermissionRequest(ctx, id, reply); err != nil {
 			var done *store.PermissionAnsweredError
 			if errors.As(err, &done) {
 				return done.Request, Answered(done.Request)
@@ -258,7 +266,7 @@ func (s *Service) CancelLeftOver(ctx context.Context) error {
 }
 
 func answerOf(r store.PermissionRequest) executor.PermissionAnswer {
-	a := executor.PermissionAnswer{Approved: r.State == "approved", Cancelled: r.State == "cancelled"}
+	a := executor.PermissionAnswer{Approved: r.State == "approved", Cancelled: r.State == "cancelled", QuestionAnswer: r.QuestionAnswer}
 	if r.State == "rejected" && r.Reason != nil {
 		a.Reason = *r.Reason
 	}
@@ -314,6 +322,22 @@ func questionText(r store.PermissionRequest) string {
 		where = "in a task step"
 	}
 	fmt.Fprintf(&b, "Permission request (%s, %s): %s", where, strings.ReplaceAll(r.Kind, "_", " "), r.Title)
+	if r.Kind == executor.PermissionQuestion && r.Question != nil && len(r.Question.Questions) > 0 {
+		first := r.Question.Questions[0]
+		if len(first.Options) > 0 {
+			for i, o := range first.Options {
+				fmt.Fprintf(&b, "\n%d. %s", i+1, o.Label)
+			}
+			b.WriteString("\n\nReply with a number or label. Approve selects the first option.")
+		} else {
+			b.WriteString("\n\nApprove skips this question.")
+		}
+		if first.AllowOther {
+			b.WriteString(" You can write your own answer.")
+		}
+		b.WriteString(" Reject skips the form. Open the chat to answer the full form.")
+		return b.String()
+	}
 	if r.Detail != nil && strings.TrimSpace(*r.Detail) != "" {
 		b.WriteString("\n\n" + executor.ClipDetailTo(*r.Detail, maxQuestionDetail))
 	}

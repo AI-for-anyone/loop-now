@@ -37,7 +37,9 @@ export function WaitingBlock({ things, now, openId, onOpen }: { things: WaitingT
         {shown.map((thing) => {
           const time = text.since(Math.max(0, now - Date.parse(thing.at)))
           const open = thing.id === openId
+          const runtime = thing.kind === 'question' && thing.item.message.question?.kind === 'permission'
           const words = [thing.title, thing.sub, time]
+          if (runtime) words.push(text.waiting.kinds.question)
           return (
             <li key={thing.id}>
               <button
@@ -53,7 +55,10 @@ export function WaitingBlock({ things, now, openId, onOpen }: { things: WaitingT
                   open && 'bg-waiting-open hover:bg-waiting-open',
                 )}
               >
-                <span className="truncate text-[13px] leading-5 text-sidebar-fg">{thing.title}</span>
+                <span className="truncate text-[13px] leading-5 text-sidebar-fg">
+                  {runtime && <span className="mr-1.5 rounded border border-current px-1 text-[11px] font-medium text-sidebar-muted">{text.waiting.kinds.question}</span>}
+                  {thing.title}
+                </span>
                 <span className="text-[12px] leading-5 whitespace-nowrap text-sidebar-group tabular-nums group-hover:text-sidebar-muted group-aria-expanded:text-sidebar-muted">{time}</span>
                 <span className="col-span-2 flex min-w-0 text-[12px] leading-4 text-sidebar-group group-hover:text-sidebar-muted group-aria-expanded:text-sidebar-muted">
                   {thing.kind === 'message' ? (

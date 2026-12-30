@@ -80,7 +80,7 @@ func (s *Server) answerPermissionRequest(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var in apitypes.PermissionAnswer
-	if err := readJSON(w, r, 32<<10, &in); err != nil {
+	if err := readJSON(w, r, 1<<20, &in); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -94,9 +94,7 @@ func (s *Server) answerPermissionRequest(w http.ResponseWriter, r *http.Request)
 			s.fail(w, r, apperr.Invalid("reason", "Must be at most 4000 characters."))
 			return
 		}
-		if in.Decision == "reject" {
-			reason = *in.Reason
-		}
+		reason = *in.Reason
 	}
 	// How it was answered: here, or through remote access (a request at the remote door comes from a paired device).
 	via := executor.AnsweredThisComputer
@@ -105,9 +103,13 @@ func (s *Server) answerPermissionRequest(w http.ResponseWriter, r *http.Request)
 	}
 	var out store.PermissionRequest
 	if in.Decision == apitypes.DecisionApproveSite {
+		if len(in.Answers) > 0 {
+			s.fail(w, r, apperr.Invalid("answers", "Only runtime questions take answers."))
+			return
+		}
 		out, err = s.Permissions.ApproveSite(r.Context(), id, via)
 	} else {
-		out, err = s.Permissions.Answer(r.Context(), id, in.Decision == apitypes.DecisionApprove, reason, via)
+		out, err = s.Permissions.Answer(r.Context(), id, in.Decision == apitypes.DecisionApprove, reason, via, in.Answers...)
 	}
 	if err != nil {
 		s.fail(w, r, err)

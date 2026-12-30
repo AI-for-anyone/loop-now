@@ -306,12 +306,12 @@ export function buildSteps(run: Pick<Run, 'queuedAt' | 'whenBusy'> | null, entri
       case 'permission_request':
         steps.push(
           step(entry, index, {
-            label: t.timeline.step.permission_request(t.permissions.request.kinds[entry.kind]),
+            label: entry.kind === 'question' ? t.leftSide.waiting.kinds.question : t.timeline.step.permission_request(t.permissions.request.kinds[entry.kind]),
             field: entry.requestId,
             detail: entry.title,
-            lines: [entry.reason ? `${t.permissions.request.states[entry.state]} · ${entry.state === 'cancelled' ? (t.permissions.request.cancelReasons[entry.reason] ?? entry.reason) : t.permissions.request.reason(entry.reason)}` : t.permissions.request.states[entry.state]],
+            lines: [entry.kind === 'question' ? t.permissions.question.states[entry.state] : entry.reason ? `${t.permissions.request.states[entry.state]} · ${entry.state === 'cancelled' ? (t.permissions.request.cancelReasons[entry.reason] ?? entry.reason) : t.permissions.request.reason(entry.reason)}` : t.permissions.request.states[entry.state]],
             duration: entry.answeredAt ? t.timeline.duration(ms(entry.at, entry.answeredAt)) : null,
-            tone: entry.state === 'approved' ? 'ok' : entry.state === 'rejected' ? 'fail' : entry.state === 'pending' ? 'hot' : 'neutral',
+            tone: entry.state === 'approved' ? 'ok' : entry.state === 'rejected' && entry.kind !== 'question' ? 'fail' : entry.state === 'pending' ? 'hot' : 'neutral',
           }),
         )
         break

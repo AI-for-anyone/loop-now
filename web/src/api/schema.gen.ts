@@ -583,8 +583,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Approve or reject a pending permission request
-         * @description The runtime is told at once and the reply goes on; a rejection's reason is given to the runtime. The request's
+         * Answer a pending permission request or runtime question
+         * @description The runtime is told at once and the reply goes on. For a runtime question, approve submits the answers and
+         *     reject skips the form. For a permission, a rejection's reason is given to the runtime. The request's
          *     Inbox question closes. 409 `permission_request_answered` (details PermissionRequestAnsweredDetails) when it
          *     was answered (from the chat or the Inbox) or cancelled already; 404 when there is no such request.
          */
@@ -7592,10 +7593,10 @@ export interface components {
          */
         PermissionMode: "supervised" | "accept_edits" | "auto" | "full";
         /**
-         * @description Something an Agent's runtime asked to do in a mode other than full, waiting for a person. It is shown in the
+         * @description An action awaiting approval or a runtime question awaiting an answer, including in full mode. It is shown in the
          *     Agent's chat (or the task node's) and sent to the console's Inbox as a question of kind permission; the first
          *     answer counts. Stopping the reply, the reply ending otherwise or the runtime's process exiting cancels the
-         *     requests still pending (the runtime is told no).
+         *     requests still pending.
          */
         PermissionRequest: {
             /** Format: uuid */
@@ -7622,10 +7623,10 @@ export interface components {
             nodeRunId: string | null;
             runtime: components["schemas"]["AgentRuntime"];
             /**
-             * @description command, a shell command; file_change, changing files; tool, another tool (an MCP tool, a web fetch); network, network access outside the sandbox; other, anything else; manage, an Agent creating, changing or deleting a project or an Agent through loopctl (see manage)
+             * @description command, a shell command; file_change, changing files; tool, another tool (an MCP tool, a web fetch); network, network access outside the sandbox; other, anything else; manage, an Agent creating, changing or deleting a project or an Agent through loopctl (see manage); question, a form from the runtime
              * @enum {string}
              */
-            kind: "command" | "file_change" | "tool" | "network" | "other" | "manage";
+            kind: "command" | "file_change" | "tool" | "network" | "other" | "manage" | "question";
             /** @description What is asked, in a short line (as the runtime says it; for manage, as Loop Now says it) */
             title: string;
             /**
@@ -7661,6 +7662,37 @@ export interface components {
             browser: components["schemas"]["PermissionBrowserAction"] | null;
             /** @description For kind manage, exactly what the Agent asks to change; null for anything else. */
             manage: components["schemas"]["PermissionManage"] | null;
+            /** @description The form for kind question, in display order. */
+            question?: components["schemas"]["RuntimeQuestion"];
+            /** @description Present on an answered (approved) runtime question. Rejected means skipped. */
+            questionAnswer?: components["schemas"]["RuntimeQuestionAnswer"];
+        };
+        RuntimeQuestion: {
+            questions: components["schemas"]["RuntimeQuestionItem"][];
+        };
+        RuntimeQuestionItem: {
+            id: string;
+            question: string;
+            multiSelect: boolean;
+            /** @description Whether the person may write a free-form answer. */
+            allowOther: boolean;
+            /** @description Empty for a text field. */
+            options: components["schemas"]["RuntimeQuestionOption"][];
+        };
+        RuntimeQuestionOption: {
+            id: string;
+            label: string;
+        };
+        RuntimeQuestionAnswer: {
+            answers: components["schemas"]["RuntimeQuestionItemAnswer"][];
+        };
+        RuntimeQuestionItemAnswer: {
+            /** @description The question ID. */
+            id: string;
+            /** @description Option IDs for this question, at most one unless multiSelect is true. */
+            selected?: string[];
+            /** @description Free text when allowOther is true. */
+            other?: string;
         };
         /**
          * @description What an Agent asks to change in projects and Agents (a permission request of kind manage). A platform Agent may
@@ -7949,7 +7981,7 @@ export interface components {
             /** Format: uuid */
             requestId: string;
             /** @enum {string} */
-            kind: "command" | "file_change" | "tool" | "network" | "other" | "manage";
+            kind: "command" | "file_change" | "tool" | "network" | "other" | "manage" | "question";
             title: string;
             /** @enum {string} */
             state: "pending" | "approved" | "rejected" | "cancelled";
@@ -8171,8 +8203,10 @@ export interface components {
              * @enum {string}
              */
             decision: "approve" | "approve_site" | "reject";
-            /** @description With reject, what the runtime is told (why, or what to do instead) */
+            /** @description With reject on an action, why or what to do instead. With approve on a question and no answers, the first question's option ID, label or free text. */
             reason?: string;
+            /** @description For approve on a runtime question. Provide at least one selected option or nonblank text across the form. Use reject to skip the entire form. */
+            answers?: components["schemas"]["RuntimeQuestionItemAnswer"][];
         };
         /** @description The Agent's pending permission requests, oldest first (the full list, as AgentStatus.permissionRequests) */
         SsePermissionRequestsUpdated: {
@@ -9786,9 +9820,10 @@ export interface components {
         };
         InboxQuestion: {
             /**
-             * @description Present only on a question that asks the console to approve something an Agent's runtime wants to do (a
-             *     permission request, see PermissionRequest): its options are Approve and Reject, a typed answer rejects and
-             *     tells the Agent why, and answering it answers the request. Such a question does not expire while the
+             * @description Links to a PermissionRequest. For an action the options are Approve and Reject, and a typed answer rejects
+             *     with a reason. For a runtime question, Reject skips the form, Approve alone selects the first option
+             *     (or skips if there is none), and a typed reply answers the first question by label, number or free text.
+             *     Answering here answers the request. Such a question does not expire while the
              *     request is pending, and closes when the request is answered elsewhere or cancelled.
              * @enum {string}
              */

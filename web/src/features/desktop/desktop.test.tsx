@@ -68,6 +68,16 @@ describe('Desktop shell notifications and the Dock unread count', () => {
     expect(bridge.setBadge).toHaveBeenLastCalledWith(3)
   })
 
+  it('notifies runtime questions with their title and the reply action', async () => {
+    await start()
+    const message = question({
+      text: 'Permission request (in a reply, question): Which color?',
+      question: { kind: 'permission', permissionRequestId: crypto.randomUUID(), options: [], expiresAt: '2099-01-01T00:00:00Z', state: 'open', answer: null },
+    })
+    await emitInbox('inbox.message.created', { message, unreadTotal: 3 })
+    expect(bridge.notify).toHaveBeenCalledWith({ id: message.id, title: 'Waiting for your reply: Reviewer', body: 'Which color?', path: `/agents/${agent.id}/chat` })
+  })
+
   it('an approval question says the Agent asks for approval', async () => {
     await start()
     const message = question({ text: 'git push origin main', question: { kind: 'permission', permissionRequestId: crypto.randomUUID(), options: [], expiresAt: '2026-12-01T00:00:00Z', state: 'open', answer: null } })

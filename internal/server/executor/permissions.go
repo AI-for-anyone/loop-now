@@ -25,6 +25,8 @@ const (
 	// PermissionManage is an Agent creating, changing or deleting a project or an Agent through loopctl; Loop Now asks
 	// it itself (PermissionAsk.Manage), not a runtime.
 	PermissionManage = "manage"
+	// PermissionQuestion asks for input, even in full mode.
+	PermissionQuestion = "question"
 )
 
 // How a request was answered (PermissionRequest.answeredVia).
@@ -53,7 +55,8 @@ type PermissionAsk struct {
 	// plain single loopctl call is approved without asking (see PlainLoopctl). "" when not known.
 	Command string
 	// Manage is set for kind manage: what the Agent asks to change in projects and Agents.
-	Manage *Manage
+	Manage   *Manage
+	Question *RuntimeQuestion
 	// ID is the request's ID when the caller picks it (to find the request later); uuid.Nil: a new one.
 	ID uuid.UUID
 }
@@ -101,9 +104,10 @@ type PermissionBrowser struct {
 // PermissionAnswer is a person's answer; Reason goes with a rejection (what the runtime is told). Cancelled: no one
 // answered (the request was cancelled), which is also not approved.
 type PermissionAnswer struct {
-	Approved  bool
-	Reason    string
-	Cancelled bool
+	Approved       bool
+	Reason         string
+	Cancelled      bool
+	QuestionAnswer *RuntimeQuestionAnswer
 }
 
 // PermissionAsker records requests and waits for their answers.

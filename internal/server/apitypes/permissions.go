@@ -17,22 +17,24 @@ const (
 
 // PermissionRequest mirrors the PermissionRequest schema.
 type PermissionRequest struct {
-	ID          uuid.UUID                `json:"id"`
-	AgentID     uuid.UUID                `json:"agentId"`
-	RunID       uuid.UUID                `json:"runId"`
-	TaskID      *uuid.UUID               `json:"taskId"`
-	NodeRunID   *uuid.UUID               `json:"nodeRunId"`
-	Runtime     string                   `json:"runtime"`
-	Kind        string                   `json:"kind"`
-	Title       string                   `json:"title"`
-	Detail      *string                  `json:"detail"`
-	CreatedAt   time.Time                `json:"createdAt"`
-	State       string                   `json:"state"`
-	AnsweredAt  *time.Time               `json:"answeredAt"`
-	AnsweredVia *string                  `json:"answeredVia"`
-	Reason      *string                  `json:"reason"`
-	Browser     *PermissionBrowserAction `json:"browser"`
-	Manage      *executor.Manage         `json:"manage"`
+	ID             uuid.UUID                       `json:"id"`
+	AgentID        uuid.UUID                       `json:"agentId"`
+	RunID          uuid.UUID                       `json:"runId"`
+	TaskID         *uuid.UUID                      `json:"taskId"`
+	NodeRunID      *uuid.UUID                      `json:"nodeRunId"`
+	Runtime        string                          `json:"runtime"`
+	Kind           string                          `json:"kind"`
+	Title          string                          `json:"title"`
+	Detail         *string                         `json:"detail"`
+	CreatedAt      time.Time                       `json:"createdAt"`
+	State          string                          `json:"state"`
+	AnsweredAt     *time.Time                      `json:"answeredAt"`
+	AnsweredVia    *string                         `json:"answeredVia"`
+	Reason         *string                         `json:"reason"`
+	Browser        *PermissionBrowserAction        `json:"browser"`
+	Manage         *executor.Manage                `json:"manage"`
+	Question       *executor.RuntimeQuestion       `json:"question,omitempty"`
+	QuestionAnswer *executor.RuntimeQuestionAnswer `json:"questionAnswer,omitempty"`
 }
 
 // PermissionBrowserAction mirrors the PermissionBrowserAction schema.
@@ -47,7 +49,7 @@ type PermissionBrowserAction struct {
 func FromPermissionRequest(r store.PermissionRequest) PermissionRequest {
 	out := PermissionRequest{ID: r.ID, AgentID: r.AgentID, RunID: r.OwnerRun(), TaskID: r.TaskID, NodeRunID: r.NodeRunID, Runtime: r.Runtime,
 		Kind: r.Kind, Title: r.Title, Detail: r.Detail, CreatedAt: r.CreatedAt, State: r.State, AnsweredAt: r.AnsweredAt, AnsweredVia: r.AnsweredVia,
-		Reason: r.Reason, Manage: ManageOut(r.Manage)}
+		Reason: r.Reason, Manage: ManageOut(r.Manage), Question: r.Question, QuestionAnswer: r.QuestionAnswer}
 	if b := r.Browser; b != nil {
 		out.Browser = &PermissionBrowserAction{Action: b.Action, Target: nonEmpty(b.Target), Site: b.Site, PageTitle: nonEmpty(b.PageTitle)}
 	}
@@ -119,8 +121,9 @@ const (
 
 // PermissionAnswer mirrors the PermissionAnswer schema.
 type PermissionAnswer struct {
-	Decision string  `json:"decision"`
-	Reason   *string `json:"reason"`
+	Decision string                               `json:"decision"`
+	Reason   *string                              `json:"reason"`
+	Answers  []executor.RuntimeQuestionItemAnswer `json:"answers,omitempty"`
 }
 
 // TimelinePermissionRequestEntry mirrors the TimelinePermissionRequest schema.

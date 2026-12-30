@@ -150,7 +150,7 @@ function ReplyBubble({
         ?.filter((answered) => !requests.some((pending) => pending.id === answered.id))
         .map((answered) => <ManageRecord key={answered.id} request={answered} />)}
       {/* What the reply waits for a person to approve, where it asked. */}
-      {requests.length > 0 && <ApprovalPointer />}
+      {requests.length > 0 && <ApprovalPointer question={requests[0].kind === 'question'} />}
       {/* An imported turn is a copy of the terminal conversation: it has no record of its own. */}
       {!imported(turn) && <RunRecord agentId={agent.id} run={run} defaultOpen={openRecord || config.runRecordExpanded} />}
     </AgentChatReply>

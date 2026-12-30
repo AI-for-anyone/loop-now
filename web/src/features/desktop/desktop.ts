@@ -1,3 +1,4 @@
+import { isOpenApproval, runtimeQuestionTitle } from '@/features/permissions/request-preview'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { QueryClient } from '@tanstack/react-query'
@@ -170,16 +171,17 @@ export async function forwardToDesktop(client: QueryClient, event: InboxEvent): 
   if (notified.size > notifiedLimit) notified.delete(notified.values().next().value as string)
   const text = t.consoleInbox.desktop
   // An approval question says so: the Agent waits until someone answers.
-  const title = message.question?.kind === 'permission' ? t.permissions.desktop.title(partyName(message.from)) : text.question(partyName(message.from))
+  const preview = runtimeQuestionTitle(message) ?? message.preview
+  const title = isOpenApproval(message) ? t.permissions.desktop.title(partyName(message.from)) : text.question(partyName(message.from))
   if (!message.task) {
-    bridge.notify({ id: message.id, title, body: message.preview, path: senderPath(message) })
+    bridge.notify({ id: message.id, title, body: preview, path: senderPath(message) })
     return
   }
   const task = await taskTarget(client, message.task)
   bridge.notify(
     kind === 'question'
-      ? { id: message.id, title, body: text.inTask(task.title, message.preview), path: task.path }
-      : { id: message.id, title: text.task(task.title), body: text.from(partyName(message.from), message.preview), path: task.path },
+      ? { id: message.id, title, body: text.inTask(task.title, preview), path: task.path }
+      : { id: message.id, title: text.task(task.title), body: text.from(partyName(message.from), preview), path: task.path },
   )
 }
 

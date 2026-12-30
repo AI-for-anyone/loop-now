@@ -189,12 +189,12 @@ export function ChatPage() {
   const synced = live.snapshots > 0
   // Requests waiting for an approval: the first is docked with the message box, the others follow; the replies that asked point to them.
   const permissionRequests = (synced ? live.permissionRequests : (status.data?.permissionRequests ?? [])).filter((request) => request.taskId === null)
-  const asks = permissionRequests.length > 0
+  const asks = permissionRequests[0]?.kind ?? null
   // The newest question still open is docked with the message box unless an approval is; the conversation then only points to it.
   const phone = usePhoneShell()
   const openQuestion = toYou.findLast((message) => message.question?.state === 'open')
   const boxQuestion = !phone && permissionRequests.length === 0 ? openQuestion : undefined
-  const approvalAsk = useApprovalAsk(phone ? [] : permissionRequests, agent.name)
+  const approvalAsk = useApprovalAsk(permissionRequests, agent.name, !!phone)
   const questionAsk = useQuestionAskOnBox(boxQuestion, agent.name, replyFolder)
   const inserts = [
     ...(compactionRun ? [{ key: `compaction:${compactionRun.id}`, at: runStartedAt(compactionRun), node: <CompactionNote agentId={agent.id} run={compactionRun} /> }] : []),
@@ -281,7 +281,7 @@ export function ChatPage() {
     permissionRequests.length > 0 ? (
       <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-ink">
         <span aria-hidden="true" className="size-[7px] rounded-full bg-attention [box-shadow:0_0_0_1.5px_var(--attention-ring)]" />
-        {t.permissions.request.label}
+        {permissionRequests[0].kind === 'question' ? t.permissions.question.label : t.permissions.request.label}
       </span>
     ) : busy ? (
       <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-busy-text">
@@ -438,7 +438,7 @@ export function ChatPage() {
           ask={approvalAsk ?? questionAsk}
           notice={
             <>
-              {phone && permissionRequests.length > 0 && <ApprovalDock requests={permissionRequests} agentName={agent.name} />}
+              {phone && permissionRequests.length > 0 && <ApprovalDock requests={permissionRequests} agentName={agent.name}>{approvalAsk?.node}</ApprovalDock>}
               {restartNotice}
               {/* The phone's input box has no runner menus to show the new speed, so the line names it. */}
               {phone && fast.saved && fast.speed && (

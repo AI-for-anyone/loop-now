@@ -20,12 +20,12 @@ export function usePermissionAnswer(request: Request) {
   const [error, setError] = useState<unknown>(null)
   const done = answered ?? elsewhere
   // Resolves with whether the request is answered now: by this answer, or already elsewhere.
-  const answer = async (decision: Decision, text?: string): Promise<boolean> => {
+  const answer = async (decision: Decision, text?: string | Schemas['RuntimeQuestionItemAnswer'][]): Promise<boolean> => {
     if (sending || done) return false
     setSending(decision)
     setError(null)
     try {
-      setAnswered(await answerPermissionRequest(request.id, text ? { decision, reason: text } : { decision }))
+      setAnswered(await answerPermissionRequest(request.id, Array.isArray(text) ? { decision, answers: text } : text ? { decision, reason: text } : { decision }))
       return true
     } catch (cause: unknown) {
       const stored = answeredElsewhere(cause)

@@ -23,6 +23,8 @@ import { OpenFileContext, useOpenFile, type OpenFile } from '@/features/file-pan
 import { usePanelView } from '@/features/file-panel/panel-view'
 import { InboxNotice } from '@/features/inbox/InboxNotice'
 import { ApprovalButtons, ApprovalDetail, askButtonClass, askChoiceClass } from '@/features/permissions/ApprovalAsk'
+import { immediateQuestion } from '@/features/permissions/runtime-question'
+import { RuntimeQuestionFields } from '@/features/permissions/RuntimeQuestionCard'
 import { approvalTitle } from '@/features/permissions/approval-words'
 import { usePermissionAnswer } from '@/features/permissions/usePermissionAnswer'
 import { t } from '@/i18n'
@@ -125,9 +127,9 @@ function WriteField({ label, value, disabled, hint, onChange, onSend }: { label:
   )
 }
 
-const OpenButton = ({ task, onOpen }: { task: boolean; onOpen: CardProps['onOpen'] }) =>
+const OpenButton = ({ task, onOpen, inset }: { inset?: boolean; task: boolean; onOpen: CardProps['onOpen'] }) =>
   onOpen && (
-    <Button type="button" size="sm" variant="ghost" onClick={onOpen} className={`${askButtonClass} -mr-2 ml-auto px-2`}>
+    <Button type="button" size="sm" variant="ghost" onClick={onOpen} className={`${askButtonClass} ml-auto px-2 ${inset ? '' : '-mr-2'}`}>
       {task ? text.openTask : text.openChat}
     </Button>
   )
@@ -178,8 +180,40 @@ function FoundApproval({ requests, error, fetching, queryKey, ...props }: CardPr
     asking.current = true
     void client.invalidateQueries({ queryKey }).finally(() => setAsked(true))
   }, [missing, client, queryKey])
+  if (request?.kind === 'question') return <RuntimeQuestionWaitingCard {...props} request={request} />
   if (request) return <RequestCard {...props} request={request} />
   return <CardNote {...props}>{error ? <ErrorAlert error={error} /> : missing && asked && !fetching ? text.gone : text.loading}</CardNote>
+}
+
+function RuntimeQuestionWaitingCard({ thing, task, draft, onDraft, onSettled, onSending, onOpen, titleId, request }: CardProps & { request: Schemas['PermissionRequest'] }) {
+  const answer = usePermissionAnswer(request)
+  const { sending, done, elsewhere } = answer
+  const single = immediateQuestion(request)
+  useEffect(() => onSending(sending !== null), [sending, onSending])
+  useEffect(() => {
+    if (done) onSettled(elsewhere ? text.elsewhereAs(t.permissions.question.states[elsewhere.state]) : undefined)
+  }, [done, elsewhere, onSettled])
+  useEffect(() => {
+    if (!single) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat || event.defaultPrevented || editable(event.target) || editable(document.activeElement)) return
+      const option = /^[1-9]$/.test(event.key) ? single.options[Number(event.key) - 1] : undefined
+      if (!option) return
+      event.preventDefault()
+      void answer.answer('approve', [{ id: single.id, selected: [option.id] }])
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [single, answer])
+  return (
+    <>
+      <CardHead thing={thing} title={single?.question ?? request.title} sub={subOf(thing, task)} titleId={titleId} />
+      <RuntimeQuestionFields request={request} answer={answer} layout="waiting">
+        <OpenButton inset task={thing.item.message.task !== null} onOpen={onOpen} />
+      </RuntimeQuestionFields>
+      {single?.allowOther && <WriteField label={single.options.length ? text.write : text.writeOnly} value={draft} disabled={sending !== null} onChange={onDraft} onSend={() => void answer.answer('approve', [{ id: single.id, other: draft.trim() }])} />}
+    </>
+  )
 }
 
 const states = t.permissions.request.states
@@ -533,7 +567,7 @@ export function WaitingCard({
     >
       <OpenFileContext.Provider value={openFile}>
         <DrawingLinksContext value={drawingLinks}>
-          {thing.kind === 'approval' ? (
+          {thing.item.message.question?.kind === 'permission' ? (
             <ApprovalCard {...props} />
           ) : (
             <FullText {...props}>{(full) => (message ? <OpenMessage {...props} message={full} listed={listed} reply={reply} onReply={onReply} /> : <OpenQuestion {...props} message={full} />)}</FullText>

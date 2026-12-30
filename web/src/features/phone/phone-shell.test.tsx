@@ -91,6 +91,24 @@ const bar = () =>
 const peers = http.get(agentsUrl, () => HttpResponse.json({ agents: [toListItem(agent), toListItem(peer)] }))
 
 describe('phone shell', () => {
+  it('uses the phone composer as the only free answer field and labels both headers as questions', async () => {
+    const question = makePermissionRequest({ ...push, kind: 'question', question: { questions: [
+      { id: 'color', question: 'Which color?', allowOther: true, multiSelect: false, options: [{ id: 'b', label: 'Blue' }] },
+    ] } })
+    const answers: unknown[] = []
+    const answer = http.post(apiUrl('/permission-requests/:id/answer'), async ({ request }) => {
+      answers.push(await request.json())
+      return HttpResponse.json({ ...question, state: 'approved' })
+    })
+    const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Choose', run: running })], handlers: [answer, peers] })
+    await emit('snapshot', snapshot([question]))
+    expect(await bar()).toHaveTextContent('Waiting for your answer')
+    expect(document.querySelector('[data-agent-header]')).toHaveTextContent('Waiting for your answer')
+    expect(screen.getByText('Which color?')).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox'), 'Green{Enter}')
+    await waitFor(() => expect(answers).toEqual([{ decision: 'approve', answers: [{ id: 'color', other: 'Green' }] }]))
+  })
+
   it("one top bar carries the Agent's name and state; the waiting request is docked above the message box and only pointed to in the reply", async () => {
     const answers: { id: string; body: Schemas['PermissionAnswer'] }[] = []
     const answer = http.post(apiUrl('/permission-requests/:id/answer'), async ({ params, request }) => {
@@ -466,6 +484,25 @@ describe('phone shell', () => {
     expect(document.querySelector('[data-phone-composer]')).toBeInTheDocument()
     await user.click(within(top).getByRole('button', { name: /Open navigation/ }))
     expect(await screen.findByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+  })
+
+  it('links a pending runtime question to chat without offering an empty approval', async () => {
+    const question = makeInboxMessage({
+      from: agentParty(agent), to: consoleParty,
+      text: 'Permission request (in a reply, question): Which color?\nBlue or green',
+      question: { kind: 'permission', permissionRequestId: push.id, options: [], expiresAt: '2099-01-01T00:00:00Z', state: 'open', answer: null },
+    })
+    server.use(
+      ...baseHandlers([agent]),
+      http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pendingOf([question], () => context.project.id))),
+      http.get(apiUrl('/usage'), () => HttpResponse.json({ from: null, to: null, rows: [] })),
+      http.get(apiUrl('/anomalies'), () => HttpResponse.json({ items: [], total: 0, nextCursor: null })),
+    )
+    renderRoutes(routes, '/')
+    const card = (await screen.findByText('Which color?')).closest('li')!
+    expect(card).toHaveTextContent('Asks you')
+    expect(within(card).queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(within(card).getByRole('link', { name: 'Answer' })).toHaveAttribute('href', `/agents/${agent.id}/chat`)
   })
 
   it('"Needs you" leads the overview with Approve right on an approval', async () => {

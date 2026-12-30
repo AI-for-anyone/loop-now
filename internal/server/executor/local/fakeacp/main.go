@@ -65,6 +65,8 @@
 //	                  999 and outputTokens 23
 //	fake:texttool     reply some text, run one execute tool call, then reply ran (text on both sides of a tool call)
 //	fake:permission   ask for permission, then reply permission=<chosen option>
+//	fake:elicit [multi|both|text|url]
+//	                  ask a single choice, multiple choice, both, free text or an unsupported URL and echo the result
 //	fake:askbrowser <tool>
 //	                  ask for permission to use Loop Now's browser tool <tool> as the CLI asks about an MCP tool (agy:
 //	                  name mcp_loop-now-browser_<tool>, title "Run mcp_loop-now-browser_<tool>"; Grok: title
@@ -402,6 +404,7 @@ func (s *session) save() {
 }
 
 type server struct {
+	forms    bool
 	args     []string
 	out      sync.Mutex
 	mu       sync.Mutex
@@ -554,10 +557,14 @@ func (s *server) ask(method string, params any) json.RawMessage {
 	s.waiting[id] = ch
 	s.mu.Unlock()
 	s.write(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+	timeout := 10 * time.Second
+	if method == "elicitation/create" {
+		timeout = 5 * time.Minute // allow time to exercise the cards by hand
+	}
 	select {
 	case r := <-ch:
 		return r
-	case <-time.After(10 * time.Second):
+	case <-time.After(timeout):
 		return nil
 	}
 }
@@ -744,6 +751,9 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 	}
 	switch method {
 	case "initialize":
+		caps, _ := p["clientCapabilities"].(map[string]any)
+		elicitation, _ := caps["elicitation"].(map[string]any)
+		_, s.forms = elicitation["form"].(map[string]any)
 		res := map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true, "promptCapabilities": map[string]any{"image": true}}}
 		if flavor() != "agy" {
 			res["_meta"] = map[string]any{"agentVersion": version(), "modelState": models(), "availableCommands": fakeCommands()}
@@ -1026,6 +1036,17 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 			"cwd": ss.Cwd, "output_file": filepath.Join(home(), task+".log"), "description": "Run it"})
 		s.xai("_x.ai/session_notification", ss.ID, s.grokTaskList(ss.ID, nil, nil))
 		reply("started")
+	case "fake:elicit":
+		if !s.forms {
+			reply("missing elicitation.form")
+			break
+		}
+		r := s.ask("elicitation/create", fakeForm(ss.ID, arg))
+		s.update(ss.ID, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": string(r)}})
+		if string(r) == `{"action":"cancel"}` {
+			stop("cancelled")
+			return
+		}
 	case "fake:permission":
 		r := s.ask("session/request_permission", map[string]any{"sessionId": ss.ID, "toolCall": map[string]any{"toolCallId": newID(),
 			"title": "Run make deploy", "kind": "execute", "rawInput": map[string]any{"command": "make deploy"}},
@@ -1282,4 +1303,32 @@ func (s *server) advertiseOpened(sessionID string) {
 		return
 	}
 	s.advertise(sessionID, fakeCommands())
+}
+
+// fakeForm follows the form agy sends during session/prompt, including the optional free-text companions.
+func fakeForm(session, arg string) map[string]any {
+	single := map[string]any{"type": "string", "title": "Which scope should we use?", "oneOf": []map[string]string{
+		{"const": "opt_0", "title": "(Recommended) Tests only"}, {"const": "opt_1", "title": "Tests and application code"}, {"const": "opt_2", "title": "Documentation only"},
+	}}
+	multiple := map[string]any{"type": "array", "title": "Which checks should we run?", "items": map[string]any{"anyOf": []map[string]string{
+		{"const": "a", "title": "Unit tests"}, {"const": "b", "title": "Integration tests"}, {"const": "c", "title": "Lint"},
+	}}}
+	other := func(field map[string]any) map[string]any {
+		return map[string]any{"type": "string", "title": "Other", "description": "Optional free-form answer to: " + field["title"].(string)}
+	}
+	props := map[string]any{"q1": single, "q1_other": other(single)}
+	mode := "form"
+	arg, _, _ = strings.Cut(arg, " ")
+	switch arg {
+	case "multi":
+		props = map[string]any{"q1": multiple, "q1_other": other(multiple)}
+	case "both":
+		props["q2"], props["q2_other"] = multiple, other(multiple)
+	case "text":
+		props = map[string]any{"q1": map[string]any{"type": "string", "title": "What should we call it?"}}
+	case "url":
+		mode = "url"
+	}
+	return map[string]any{"sessionId": session, "toolCallId": newID(), "mode": mode, "message": "The agent has a question.",
+		"requestedSchema": map[string]any{"type": "object", "properties": props, "required": []string{"q1"}}}
 }

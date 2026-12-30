@@ -1,3 +1,4 @@
+import { readApproval } from '@/features/permissions/request-preview'
 import type { Schemas } from '@/api/client'
 import { tasksPath } from '@/api/tasks'
 import { agentPageOf } from '@/features/agents/agent-pages'
@@ -6,21 +7,8 @@ import { withoutRun } from '@/features/permissions/approval-words'
 import { t } from '@/i18n'
 
 type Item = Schemas['InboxPendingItem']
-type Kind = Schemas['PermissionRequest']['kind']
 
 const text = t.leftSide
-
-// The server's text of an approval question starts with "Permission request (in a reply, file change): <title>". Only the kind and
-// the title are taken from it; the sentence itself is for the Agents and is never shown.
-const approvalText = /^Permission request \([^,)]*(?:, ([^)]*))?\): ([^\n]*)/
-const kinds: readonly Kind[] = ['command', 'file_change', 'tool', 'network', 'other', 'manage']
-
-function readApproval(preview: string): { kind: Kind | null; title: string | null } {
-  const match = approvalText.exec(preview)
-  if (!match) return { kind: null, title: null }
-  const kind = match[1]?.trim().replaceAll(' ', '_')
-  return { kind: kinds.find((known) => known === kind) ?? null, title: match[2].trim() || null }
-}
 
 // One line without its Markdown marks. Names, paths and code keep their own characters: `task_name`, ~/folder.
 function withoutMarks(line: string): string {
@@ -78,6 +66,9 @@ export function waitingThing(item: Item, taskOf: (taskId: string) => TaskName | 
     return { ...common, kind: 'message', title: firstLine(message.preview) || text.waiting.kinds.message, sub: text.waiting.wrote(who, inTask), inTask }
   }
   const asked = message.question?.kind === 'permission' ? readApproval(message.preview) : null
+  if (asked?.kind === 'question') {
+    return { ...common, kind: 'question', title: firstLine(asked.title ?? '') || text.waiting.kinds.question, sub: task ? text.ask.inTask(who, task.number, task.title) : who, inTask: null }
+  }
   const asker = task ? text.waiting.inTask(who, task.number) : who
   return {
     ...common,

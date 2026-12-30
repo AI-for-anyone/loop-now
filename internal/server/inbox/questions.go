@@ -31,6 +31,8 @@ type QuestionInput struct {
 	ExpiresIn time.Duration
 	// Permission is the permission request the question asks about (AskPermission).
 	Permission *uuid.UUID
+	// Only set when answering through the permission endpoint.
+	permissionReply *store.PermissionReply
 }
 type taskQuestionBridge interface {
 	CheckQuestionRunTx(context.Context, *store.TaskMutation, auth.Principal, uuid.UUID, uuid.UUID) error
@@ -125,6 +127,8 @@ func (s *Service) questionDeliverOnce(ctx context.Context, p auth.Principal, msg
 		}
 		var answerer store.PartyView
 		var answered, dialogAnswer bool
+		// Remember what was typed before adding a display label to an option-only answer.
+		typed := strings.TrimSpace(msg.Text)
 		var q *store.InboxQuestion
 		if input.ReplyTo != uuid.Nil {
 			var err error
@@ -231,8 +235,10 @@ func (s *Service) questionDeliverOnce(ctx context.Context, p auth.Principal, msg
 				return err
 			}
 			// A permission question's answer answers the request (the runtime waiting on it is told).
-			if err = store.AnswerPermissionQuestionTx(ctx, scope.Tx, input.ReplyTo, input.OptionID, strings.TrimSpace(msg.Text)); err != nil {
-				return err
+			if dialogAnswer {
+				if err = store.AnswerPermissionQuestionTx(ctx, scope.Tx, input.ReplyTo, input.OptionID, typed, input.permissionReply); err != nil {
+					return err
+				}
 			}
 			if err = store.QueueQuestionEventTx(ctx, scope.Tx, input.ReplyTo, "answered"); err != nil {
 				return err

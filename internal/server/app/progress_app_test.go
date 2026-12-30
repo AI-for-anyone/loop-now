@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -68,6 +70,10 @@ func (s *server) progressTexts(project uuid.UUID) []string {
 // Whatever happens to a task is in the project's progress drawing soon after, and nobody had to ask for it.
 func TestProgressFollowsTasks(t *testing.T) {
 	w := newWorld(t)
+	// Keep the first step running through all three dialogs, independent of the drawing refresh interval.
+	release := filepath.Join(t.TempDir(), "release")
+	t.Setenv("FAKEPI_HOLD_FILE", release)
+	w.cfg.ExecEnvPassthrough = append(w.cfg.ExecEnvPassthrough, "FAKEPI_HOLD_FILE")
 	s := w.start(nil)
 	stopped := false
 	defer func() {
@@ -83,7 +89,7 @@ func TestProgressFollowsTasks(t *testing.T) {
 	body, err := s.a.Tasks.Create(ctx, auth.Principal{Kind: auth.KindAgent, ID: manager.ID}, taskmodel.CreateInput{ActionID: uuid.New(), Title: "Build the thing", Request: map[string]any{}, Workflow: workflow.Definition{
 		StartStepID: "work",
 		Steps: []workflow.Step{
-			{ID: "work", Title: "Work on it", Description: " !sleep=3s", AgentID: agent.ID, InputFields: []workflow.Field{}, OutputFields: []workflow.Field{}, Inputs: map[string]workflow.Source{}},
+			{ID: "work", Title: "Work on it", Description: "Build it", AgentID: agent.ID, InputFields: []workflow.Field{}, OutputFields: []workflow.Field{}, Inputs: map[string]workflow.Source{}},
 			{ID: "check", Title: "Check it", Description: " !sleep=100ms", AgentID: agent.ID, InputFields: []workflow.Field{}, OutputFields: []workflow.Field{}, Inputs: map[string]workflow.Source{}},
 		},
 		Edges: []workflow.Edge{{ID: "done", From: "work", To: "check", Label: "Done"}},
@@ -111,11 +117,28 @@ func TestProgressFollowsTasks(t *testing.T) {
 		answered <- s.a.API.Permissions.AskPermission(ctx, executor.PermissionAsk{ID: request, AgentID: node.RuntimeID, RunID: node.RunIDs[0], Runtime: "pi", Kind: executor.PermissionCommand, Title: "Run make", Command: "make"})
 	}()
 	s.wantProgress(project, "it asks for an approval", "Waiting for your approval")
-	if _, err := s.a.API.Permissions.Answer(ctx, request, true, "", "console"); err != nil {
+	if _, err := s.a.API.Permissions.Answer(ctx, request, true, "", executor.AnsweredThisComputer); err != nil {
 		t.Fatal(err)
 	}
 	<-answered
 	s.wantProgress(project, "the approval was given", "0/2 · Work on it")
+
+	// A runtime question uses the same channel but shows the question itself on the drawing.
+	formID := uuid.Must(uuid.NewV7())
+	go func() {
+		answered <- s.a.API.Permissions.AskPermission(t.Context(), executor.PermissionAsk{
+			ID: formID, AgentID: node.RuntimeID, RunID: node.RunIDs[0], Runtime: "antigravity", Kind: executor.PermissionQuestion,
+			Question: &executor.RuntimeQuestion{Questions: []executor.RuntimeQuestionItem{
+				{ID: "q1", Question: "Which checks?", AllowOther: true, Options: []executor.RuntimeQuestionOption{}},
+			}},
+		})
+	}()
+	s.wantProgress(project, "the runtime asks", "Waiting for you · Which checks?", "-Waiting for your approval")
+	s.must(200, "POST", "/permission-requests/"+formID.String()+"/answer", map[string]any{"decision": "approve", "reason": "All checks"})
+	if got := <-answered; !got.Approved || got.QuestionAnswer == nil || got.QuestionAnswer.Answers[0].Other != "All checks" {
+		t.Fatalf("runtime answer: %+v", got)
+	}
+	s.wantProgress(project, "the runtime got an answer", "0/2 · Work on it", "-Which checks?")
 
 	principal := auth.Principal{Kind: auth.KindAgent, ID: agent.ID, TaskID: id, RuntimeID: node.RuntimeID}
 	question, err := s.a.API.Inbox.Send(ctx, principal, "@console", "Which one?", "queue", inbox.QuestionInput{Options: []string{"This", "That"}, NodeRunID: node.ID})
@@ -127,6 +150,9 @@ func TestProgressFollowsTasks(t *testing.T) {
 	s.wantProgress(project, "the question was answered", "0/2 · Work on it")
 
 	if _, err := s.a.Tasks.Submit(ctx, principal, id, node.ID, taskmodel.SubmitInput{ActionID: uuid.New(), Output: map[string]any{}, EdgeID: new("done")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(release, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	// The second step submits nothing, so it blocks.
