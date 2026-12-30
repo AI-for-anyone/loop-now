@@ -1,3 +1,4 @@
+import { useTabDrag } from '@/lib/tab-drag'
 import { useEffect, useRef, useState } from 'react'
 import { LayoutGridIcon, PlusIcon, XIcon } from 'lucide-react'
 import { Link } from 'react-router'
@@ -65,7 +66,7 @@ export function DrawingTabBar({ tabs, drawings, projects, project, target, creat
   const phone = usePhoneShell()
   const unseen = useUnseenDrawing()
   const [editing, setEditing] = useState<string | null>(null)
-  const strip = useRef<HTMLDivElement>(null)
+  const { ref: strip, props } = useTabDrag(tabs.move)
   const { activeId, ids } = tabs
   const byId = new Map(drawings?.map((drawing) => [drawing.id, drawing]))
   const names = new Map(projects?.map(({ id, name }) => [id, name]))
@@ -74,7 +75,7 @@ export function DrawingTabBar({ tabs, drawings, projects, project, target, creat
   const addLabel = target ? text.createIn(target.name) : t.drawings.create
   useEffect(() => {
     strip.current?.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [activeId, ids])
+  }, [activeId, ids.length, strip])
 
   return (
     <header className="drawing-bar">
@@ -82,7 +83,7 @@ export function DrawingTabBar({ tabs, drawings, projects, project, target, creat
         <button type="button" role="tab" aria-selected={!activeId} className="drawing-home" aria-label={text.page.overview} title={`${text.page.overview} (Alt+P)`} onClick={tabs.overview}>
           <LayoutGridIcon className="size-[18px]" />
         </button>
-        <div className="no-scrollbar flex min-w-0 overflow-x-auto" ref={strip}>
+        <div className="no-scrollbar flex min-w-0 overflow-x-auto" {...props}>
           {ids.map((id, index) => {
             const drawing = byId.get(id)
             const name = drawing?.name ?? (drawings ? t.agentDrawings.card.gone : text.state.loading)

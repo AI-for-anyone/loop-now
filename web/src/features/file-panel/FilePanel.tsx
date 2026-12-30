@@ -1,3 +1,4 @@
+import { useTabDrag } from '@/lib/tab-drag'
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { Link as RouterLink, useInRouterContext } from 'react-router'
 import { AlertTriangle, ChevronDown, ChevronLeft, ExternalLink, Folder, Maximize2, Minimize2, PanelRight, RotateCw, X } from 'lucide-react'
@@ -294,7 +295,7 @@ export function FilePanel({
   // The tab with unsaved changes that is about to be closed.
   const [closing, setClosing] = useState<string | null>(null)
   const panelRef = useRef<HTMLElement>(null)
-  const tabStripRef = useRef<HTMLDivElement>(null)
+  const { ref: tabStripRef, props: tabDrag } = useTabDrag(panel?.moveTab)
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
 
   const { tabs, activeTab, open, canDock, layout } = usePanelView(mainWidth, phone)
@@ -332,7 +333,7 @@ export function FilePanel({
     const box = tab.getBoundingClientRect()
     if (box.left < view.left) strip.scrollLeft -= view.left - box.left
     else if (box.right > view.right) strip.scrollLeft += box.right - view.right
-  }, [activeId, tabCount])
+  }, [activeId, tabCount, tabStripRef])
 
   // ⇧⌘B / Ctrl+Shift+B shows and hides the panel, also while writing.
   const togglePanel = panel?.togglePanel
@@ -402,7 +403,7 @@ export function FilePanel({
 
   const onTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
     const count = tabs.length
-    if (count < 2) return
+    if (count < 2 || event.altKey) return
     let nextIndex: number | null = null
     if (event.key === 'ArrowRight') nextIndex = (index + 1) % count
     else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + count) % count
@@ -544,7 +545,7 @@ export function FilePanel({
               layout === 'overlay' && 'side-room nav:pl-[max(10px,var(--side-room))]',
             )}
           >
-            <div ref={tabStripRef} role="tablist" aria-label={copy.tabsLabel} className="file-panel-tablist flex min-w-0 items-center gap-1 overflow-x-auto py-1">
+            <div {...tabDrag} role="tablist" aria-label={copy.tabsLabel} className="file-panel-tablist flex min-w-0 items-center gap-1 overflow-x-auto py-1">
               {tabs.map((tab, index) => (
                 <PanelTabItem
                   key={tab.id}

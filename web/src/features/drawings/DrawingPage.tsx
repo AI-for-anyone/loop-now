@@ -72,7 +72,7 @@ function Workspace({ tabs, drawings, projects, selected, current }: WorkspacePro
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     const { target, code, key, altKey, metaKey, ctrlKey, shiftKey } = event
-    if (event.isComposing || shiftKey) return
+    if (event.isComposing || (shiftKey && !(altKey && activeId && (key === 'ArrowLeft' || key === 'ArrowRight')))) return
     const run = (action: () => void) => {
       event.preventDefault()
       event.stopPropagation()
@@ -83,6 +83,10 @@ function Workspace({ tabs, drawings, projects, selected, current }: WorkspacePro
     if (target instanceof Element && target.closest('[role="dialog"], [role="menu"], .excalidraw-modal-container')) return
     const search = !activeId && target instanceof HTMLInputElement && target.type === 'search'
     if (!search && target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select'))) return
+    if (shiftKey && activeId) {
+      const from = tabs.ids.indexOf(activeId)
+      return run(() => tabs.move(from, from + (key === 'ArrowLeft' ? -1 : 1)))
+    }
     if (!altKey) {
       if (!search) run(tabs.toggle)
       return
