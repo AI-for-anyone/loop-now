@@ -189,7 +189,7 @@ export function ChatPage() {
   const synced = live.snapshots > 0
   // Requests waiting for an approval: the first is docked with the message box, the others follow; the replies that asked point to them.
   const permissionRequests = (synced ? live.permissionRequests : (status.data?.permissionRequests ?? [])).filter((request) => request.taskId === null)
-  const asks = permissionRequests.length > 0
+  const asks = permissionRequests[0]?.kind ?? null
   // The newest question still open is docked with the message box unless an approval is; the conversation then only points to it.
   const phone = usePhoneShell()
   const openQuestion = toYou.findLast((message) => message.question?.state === 'open')

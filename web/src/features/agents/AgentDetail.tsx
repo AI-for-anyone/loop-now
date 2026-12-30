@@ -37,7 +37,7 @@ const dotClass = { wait: 'bg-attention', busy: 'bg-status-busy', success: 'bg-gr
 
 // Compact status indicator in the header bar: a colored dot plus Waiting for your approval, Busy (and the current phase) or Idle.
 function StatusDot({ state }: { state: AgentStickerState }) {
-  const [tone, label] = state.asks ? (['wait', t.permissions.request.label] as const) : state.busy ? (['busy', t.agents.busy] as const) : (['success', t.agents.idle] as const)
+  const [tone, label] = state.asks ? (['wait', state.asks === 'question' ? t.permissions.question.label : t.permissions.request.label] as const) : state.busy ? (['busy', t.agents.busy] as const) : (['success', t.agents.idle] as const)
   const phase = tone === 'busy' ? state.phase : null
   return (
     <span
@@ -201,10 +201,10 @@ function AgentDetailView({
     ? {
         busy: status.data.busy,
         phase: status.data.currentRun ? runPhaseText(status.data.currentRun) : null,
-        asks: status.data.permissionRequests.length > 0,
+        asks: status.data.permissionRequests[0]?.kind ?? null,
         sleep: status.data.sleep,
       }
-    : { busy: agent.busy, phase: null, asks: false }
+    : { busy: agent.busy, phase: null, asks: null }
   const statusState = live ?? polled
   const sleeping = !statusState.busy && statusState.sleep?.state === 'sleeping' && statusState.sleep.wakeAt ? statusState.sleep : null
   // Phone shell: no header bar here. The chat tab fills the top bar itself; the other tabs show the Agent's name with a way back to

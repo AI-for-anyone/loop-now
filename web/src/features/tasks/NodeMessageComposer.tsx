@@ -1,3 +1,4 @@
+import { usePhoneShell } from '@/lib/use-media-query'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpIcon, ZapIcon } from 'lucide-react'
@@ -230,6 +231,8 @@ export function NodeMessageComposer({
       setAnswering(false)
     }
   }
+  const phone = usePhoneShell()
+  const fullWidthAsk = phone && ask?.skip !== undefined
   const asked = useBoxAsk(reply ? undefined : ask, text, Boolean(draft.images?.length))
   const answerAsk = async (answerWith: NonNullable<BoxAsk['answer']>) => {
     if (answering || busy.current || !text.trim()) return
@@ -283,7 +286,7 @@ export function NodeMessageComposer({
           (strip || reply) && 'pt-1.5',
         )}
       >
-        {ask && <div data-box-ask className="-mx-3.5 min-w-0 border-b border-hairline">{ask.node}</div>}
+        {ask && !fullWidthAsk && <div data-box-ask className="-mx-3.5 min-w-0 border-b border-hairline">{ask.node}</div>}
         {reply && <ReplyChip name={reply.name} preview={reply.message.preview} onCancel={reply.onCancel} />}
         {strip}
         {editor}
@@ -339,6 +342,7 @@ export function NodeMessageComposer({
     <div className="grid gap-1.5">
       <div className="flex min-w-0 flex-col">
         {queue && <div className={cn('flex min-w-0 flex-col', contextMeter ? 'sm:pr-[82px]' : 'sm:pr-[44px]', imageLimits && onImages && 'sm:pl-[40px]')}>{queue}</div>}
+        {fullWidthAsk && <div data-box-ask className="mb-1.5 min-w-0 rounded-panel border border-hairline-strong bg-surface-control">{ask.node}</div>}
         {imageLimits && onImages ? (
           <ImagePicker
             images={draft.images ?? []}

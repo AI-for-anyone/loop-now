@@ -2,11 +2,11 @@ import { useOutletContext } from 'react-router'
 import type { Schemas } from '@/api/client'
 
 // The state shown by the status sticker in the header: whether the Agent is busy, the phase text of the current run (null when no run is
-// in progress), and whether that run waits for the person's approval.
+// in progress), and which kind of request is waiting for the person.
 export interface AgentStickerState {
   busy: boolean
   phase: string | null
-  asks: boolean
+  asks: Schemas['PermissionRequest']['kind'] | null
   sleep?: Schemas['SleepInfo'] | null
 }
 

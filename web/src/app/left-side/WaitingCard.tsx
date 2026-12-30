@@ -127,9 +127,9 @@ function WriteField({ label, value, disabled, hint, onChange, onSend }: { label:
   )
 }
 
-const OpenButton = ({ task, onOpen }: { task: boolean; onOpen: CardProps['onOpen'] }) =>
+const OpenButton = ({ task, onOpen, inset }: { inset?: boolean; task: boolean; onOpen: CardProps['onOpen'] }) =>
   onOpen && (
-    <Button type="button" size="sm" variant="ghost" onClick={onOpen} className={`${askButtonClass} -mr-2 ml-auto px-2`}>
+    <Button type="button" size="sm" variant="ghost" onClick={onOpen} className={`${askButtonClass} ml-auto px-2 ${inset ? '' : '-mr-2'}`}>
       {task ? text.openTask : text.openChat}
     </Button>
   )
@@ -209,7 +209,7 @@ function RuntimeQuestionWaitingCard({ thing, task, draft, onDraft, onSettled, on
     <>
       <CardHead thing={thing} title={single?.question ?? request.title} sub={subOf(thing, task)} titleId={titleId} />
       <RuntimeQuestionFields request={request} answer={answer} layout="waiting">
-        <OpenButton task={thing.item.message.task !== null} onOpen={onOpen} />
+        <OpenButton inset task={thing.item.message.task !== null} onOpen={onOpen} />
       </RuntimeQuestionFields>
       {single?.allowOther && <WriteField label={single.options.length ? text.write : text.writeOnly} value={draft} disabled={sending !== null} onChange={onDraft} onSend={() => void answer.answer('approve', [{ id: single.id, other: draft.trim() }])} />}
     </>

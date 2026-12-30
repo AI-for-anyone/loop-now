@@ -83,11 +83,11 @@ export function RuntimeQuestionFields({ request, answer, layout, children }: {
       <div className={cn('grid min-w-0 gap-3', !single && (layout === 'dock' || layout === 'box') && '-m-1 max-h-[calc(42dvh-88px)] overflow-y-auto p-1')}>
         {request.question?.questions.map(item => {
           const { id, options, allowOther, multiSelect } = item
-          const custom = allowOther && (!single || (layout !== 'box' && !waiting))
+          const custom = allowOther && (!single || layout === 'inline')
           return (
             <div key={id} className="grid min-w-0 gap-2">
               {!(waiting && single) && <h3 className="font-semibold whitespace-pre-wrap [overflow-wrap:anywhere]">{item.question}{multiSelect && <span className="ml-2 text-xs font-medium text-ink-500">{copy.multi}</span>}</h3>}
-              {single && layout === 'box' && allowOther && <p className="text-xs text-ink-500">{options.length ? copy.hint : copy.writeBelow}</p>}
+              {single && (layout === 'box' || layout === 'dock') && allowOther && <p className="text-xs text-ink-500">{options.length ? copy.hint : copy.writeBelow}</p>}
               <div className="flex flex-wrap gap-2">
                 {options.map(({ id: key, label }, index) => {
                   const name = label.replace(prefix, '')

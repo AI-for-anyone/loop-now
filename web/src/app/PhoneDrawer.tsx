@@ -1,3 +1,4 @@
+import { isOpenApproval } from '@/features/permissions/request-preview'
 import { useEffect, useId, useMemo, useState, type ReactNode, type Ref } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { DropdownMenu } from 'radix-ui'
@@ -298,7 +299,7 @@ export function PhoneDrawer({
     () =>
       new Set(
         (pending?.questions ?? []).flatMap((item) =>
-          item.message.question?.kind === 'permission' && item.message.task === null && item.message.from.kind === 'agent' && item.message.from.id
+          isOpenApproval(item.message) && item.message.task === null && item.message.from.kind === 'agent' && item.message.from.id
             ? [item.message.from.id]
             : [],
         ),

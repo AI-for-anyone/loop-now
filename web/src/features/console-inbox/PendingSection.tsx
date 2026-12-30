@@ -1,3 +1,4 @@
+import { isOpenApproval, runtimeQuestionTitle } from '@/features/permissions/request-preview'
 import { useContext, useId, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { PluginSenderChip } from '@/features/plugins/ChatLines'
@@ -107,7 +108,7 @@ function PendingRow({ item }: { item: Item }) {
         )}
         {message.from.kind === 'agent' && <ScopeTag scope={item.projectId ? 'project' : 'platform'} projectId={item.projectId} />}
         {field && <span className="shrink-0 text-[11.5px] [overflow-wrap:anywhere] text-ink-500">{field}</span>}
-        <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-700 max-sm:basis-full">{message.preview}</span>
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-700 max-sm:basis-full">{runtimeQuestionTitle(message) ?? message.preview}</span>
       </span>
       {target && (
         <span className="col-start-2 inline-flex items-center gap-1 text-[12.5px] font-semibold whitespace-nowrap sm:col-start-auto">
@@ -182,7 +183,8 @@ function PhonePendingCard({ item }: { item: Item }) {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const { message } = item
-  const requestId = message.question?.kind === 'permission' ? message.question.permissionRequestId : undefined
+  const question = runtimeQuestionTitle(message)
+  const requestId = isOpenApproval(message) ? message.question?.permissionRequestId : undefined
   const target = message.task ? null : message.from.kind === 'agent' && message.from.id ? `/agents/${message.from.id}/chat` : message.from.kind === 'external' && message.from.id ? `/identities/${message.from.id}` : null
   const approve = () => {
     if (!requestId || sending) return
@@ -205,9 +207,9 @@ function PhonePendingCard({ item }: { item: Item }) {
         <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-semibold text-ink-500">
           <span className="truncate">{partyName(message.from)}</span>
           <span aria-hidden="true">·</span>
-          <span className="shrink-0">{requestId ? t.permissions.request.label : text.pendingKind[item.kind]}</span>
+          <span className="shrink-0">{requestId ? t.permissions.request.label : question !== null && message.question?.state === 'open' ? t.leftSide.waiting.kinds.question : text.pendingKind[item.kind]}</span>
         </span>
-        <span className="line-clamp-2 text-[14px] leading-snug [overflow-wrap:anywhere]">{message.preview}</span>
+        <span className="line-clamp-2 text-[14px] leading-snug [overflow-wrap:anywhere]">{question ?? message.preview}</span>
         <ErrorAlert error={error} className="text-[12.5px]" />
       </span>
       {requestId ? (
