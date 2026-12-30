@@ -24,6 +24,7 @@ export interface DrawingEditorProps {
   name: string
   // To look at: no tools, nothing can be changed.
   viewOnly: boolean
+  shown: boolean
   // An .excalidraw file was dropped on the drawing.
   onImport: (file: File) => void
   // The task whose card is chosen; null when none is.
@@ -59,7 +60,7 @@ const startOf = (content: Schemas['DrawingContent'], viewOnly: boolean) => {
 
 // The editor of one drawing. The session feeds it and saves what is drawn; this knows how Excalidraw is set up in Loop Now: nothing of
 // other sites, no files on disk, no AI, no libraries.
-export default function DrawingEditor({ session, content, name, viewOnly, onImport, onTask }: DrawingEditorProps) {
+export default function DrawingEditor({ session, content, name, viewOnly, shown, onImport, onTask }: DrawingEditorProps) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
   const [start] = useState(() => startOf(content, viewOnly))
   const { resolvedTheme } = useTheme()
@@ -72,10 +73,31 @@ export default function DrawingEditor({ session, content, name, viewOnly, onImpo
   // Someone who opened the drawing can go on with the keys; someone who writes elsewhere meanwhile is left alone.
   useEffect(() => {
     if (!api) return
-    const panel = root.current?.closest('[data-file-panel]')
+    const panel = root.current?.closest('[data-file-panel], [data-drawing-slot]')
     if (document.activeElement === document.body || document.activeElement === panel) focusDrawing(root.current)
   }, [api])
   useEffect(() => (root.current ? keepFocus(root.current) : undefined), [])
+
+  // A tab parked at desktop size can come back in a phone viewport with every shape beyond the edge.
+  // Wait until the editor has measured its new container before fitting the drawing.
+  const wasViewOnly = useRef(viewOnly)
+  useEffect(() => {
+    if (!shown || !api || !root.current?.closest('[data-drawing-slot]')) return
+    if (!viewOnly || wasViewOnly.current) {
+      wasViewOnly.current = viewOnly
+      return
+    }
+    const fit = () => {
+      if (api.getAppState().width !== root.current?.clientWidth) return
+      unsubscribe()
+      wasViewOnly.current = true
+      const viewport = allInView(api.getSceneElements(), { ui: true })?.viewport
+      if (viewport) api.setViewport(viewport)
+    }
+    const unsubscribe = api.onChange(fit)
+    fit()
+    return unsubscribe
+  }, [api, shown, viewOnly])
 
   const viewTimer = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void } | null>(null)
   const { id } = content.drawing

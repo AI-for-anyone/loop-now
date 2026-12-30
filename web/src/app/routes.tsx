@@ -58,7 +58,7 @@ export const routes: RouteObject[] = [
   // Device pairing runs outside AppLayout so opening /pair#<code> on the remote door never fires authenticated console requests first.
   { path: '/pair', element: <PairPage />, errorElement: <RouteErrorBoundary /> },
   // One drawing in a browser tab of its own, without the console around it.
-  { path: '/drawings/:drawingId', element: <DrawingPage />, errorElement: <RouteErrorBoundary /> },
+  { path: '/drawings/:drawingId?', element: <DrawingPage />, errorElement: <RouteErrorBoundary /> },
   {
     path: '/',
     element: <AppLayout />,

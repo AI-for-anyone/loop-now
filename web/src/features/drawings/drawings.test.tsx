@@ -682,7 +682,7 @@ describe('drawings in the browser', () => {
     setup({ drawings, path, began, handlers: [http.get(projectsUrl, () => HttpResponse.json({ projects: [alpha, beta, gamma] }))] })
   const tab = (name: RegExp) => screen.getByRole('tab', { name })
   const home = () => tab(/All drawings/)
-  const alt = (code: string, target: EventTarget = window) => fireEvent.keyDown(target, { code, altKey: true })
+  const alt = (code: string, target: Window | Element = window) => fireEvent.keyDown(target, { code, altKey: true })
   const stored = (storage = sessionStorage) => JSON.parse(storage.getItem(key)!)
 
   it('seeds a new window from local storage and waits for the list before removing missing drawings', async () => {

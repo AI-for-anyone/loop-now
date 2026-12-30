@@ -22,6 +22,10 @@ export function closeSession(session: DrawingSession) {
   if (session.isStopped) sessions.delete(session.id)
 }
 
+export function flushDrawing(drawingId: string) {
+  sessions.get(drawingId)?.session.flush()
+}
+
 const live = () => [...sessions.values()].map(({ session }) => session).filter((session) => !session.isStopped)
 
 if (typeof window !== 'undefined') {
