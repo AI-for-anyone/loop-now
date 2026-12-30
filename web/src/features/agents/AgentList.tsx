@@ -1,4 +1,4 @@
-import { HandIcon, MoonIcon, MoreHorizontal, SquareTerminalIcon } from 'lucide-react'
+import { CircleUserRoundIcon, HandIcon, MoonIcon, MoreHorizontal, SquareTerminalIcon } from 'lucide-react'
 import { useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { DropdownMenu } from 'radix-ui'
@@ -10,6 +10,7 @@ import type { PendingCounts } from '@/api/console-inbox'
 import { RowName, RowStatus } from '@/app/left-side/SideRow'
 import { sideRowClass, statusLabel, treeItemClass } from '@/app/left-side/side-row'
 import { taskLines, type RowState } from '@/app/left-side/row-state'
+import { useChangeAvatar } from '@/features/avatar/context'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
 import type { PanelPageKind } from '@/features/file-panel/panel-context'
 import { panelPageIcon, panelPageName, useOfferedPages } from '@/features/file-panel/panel-pages'
@@ -122,7 +123,7 @@ function PageItems({ onChoose }: { onChoose: (page: PanelPageKind) => void }) {
   })
 }
 
-// The ⋯ button of a row and its menu: the Agent's own pages, which open beside its conversation, then what else the row offers.
+// The ⋯ button of a row and its menu: the Agent's own pages, which open beside its conversation, its avatar, then what else the row offers.
 function RowMenu({
   agent,
   scope,
@@ -144,13 +145,16 @@ function RowMenu({
   const navigate = useNavigate()
   const trigger = useRef<HTMLButtonElement>(null)
   // The page opens once the menu is closed and the button has the focus back: closing the page then gives it back to the button too.
-  const chosen = useRef<PanelPageKind | null>(null)
+  // So does the avatar's dialog.
+  const chosen = useRef<PanelPageKind | 'avatar' | null>(null)
+  const changeAvatar = useChangeAvatar()
   const onClosed = (event: Event) => {
     const page = chosen.current
     if (!page) return
     chosen.current = null
     event.preventDefault()
     trigger.current?.focus({ preventScroll: true })
+    if (page === 'avatar') return changeAvatar?.({ id: agent.id, name })
     onSelect?.()
     void navigate(agentPath(scope, agent.id, page))
   }
@@ -173,6 +177,15 @@ function RowMenu({
       <DropdownMenu.Portal>
         <DropdownMenu.Content side="bottom" align="end" sideOffset={4} collisionPadding={8} onCloseAutoFocus={onClosed} className={navMenuContentClass}>
           <PageItems onChoose={(page) => (chosen.current = page)} />
+          {changeAvatar && (
+            <>
+              <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+              <DropdownMenu.Item onSelect={() => (chosen.current = 'avatar')} className={navMenuItemClass}>
+                <CircleUserRoundIcon aria-hidden="true" className="size-4 text-ink-500" strokeWidth={1.9} />
+                <span>{t.avatar.change}</span>
+              </DropdownMenu.Item>
+            </>
+          )}
           {children && (
             <>
               <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
