@@ -58,7 +58,7 @@ const agentsRoute = (): RouteObject => ({
 // The pages that show Agents.
 const pages: RouteObject[] = [
   // One drawing in a browser tab of its own, without the console around it.
-  { path: '/drawings/:drawingId', element: <DrawingPage />, errorElement: <RouteErrorBoundary /> },
+  { path: '/drawings/:drawingId?', element: <DrawingPage />, errorElement: <RouteErrorBoundary /> },
   {
     path: '/',
     element: <AppLayout />,

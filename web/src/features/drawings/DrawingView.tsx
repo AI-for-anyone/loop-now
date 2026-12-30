@@ -56,8 +56,8 @@ export function DrawingView({ drawingId, shown = true, back }: { drawingId: stri
   if (gone)
     return (
       <DrawingNote title={text.gone} hint={text.goneHint}>
-        {state.drawing && (
-          <Button type="button" variant="secondary" size="sm" onClick={() => actions.bringBack(state.drawing!)}>
+        {(state.drawing || back) && (
+          <Button type="button" variant="secondary" size="sm" onClick={() => actions.bringBack({ id: drawingId })}>
             {text.bringBack}
           </Button>
         )}
@@ -76,6 +76,7 @@ export function DrawingView({ drawingId, shown = true, back }: { drawingId: stri
         content={state.content}
         name={drawing?.name ?? state.content.drawing.name}
         viewOnly={phone}
+        shown={shown}
         onImport={(file) => actions.importFile(state.content!.drawing.projectId, file)}
         onTask={setTaskId}
       />
