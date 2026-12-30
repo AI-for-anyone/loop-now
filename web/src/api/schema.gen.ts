@@ -1867,6 +1867,117 @@ export interface paths {
         patch: operations["updateAgent"];
         trace?: never;
     };
+    "/agent-avatars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The avatars that were chosen, of all Agents
+         * @description An Agent that is not in the list has its own face: the little monster that the console works out from its id. Agents
+         *     of every project and of the platform are in it, deleted ones too, as their old messages and steps are still shown.
+         *     No event tells about a change; the console asks again.
+         */
+        get: operations["listAgentAvatars"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agent-avatars/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the picture at an address on the web, to cut an avatar out of it
+         * @description Returns the bytes as the site gave them; nothing is kept. The console cannot do this itself, as a page may not read
+         *     another site's picture.
+         *
+         *     `http` and `https`, at most 5 redirects, 15 seconds in all and 10 MiB. What the picture is comes from its bytes: PNG,
+         *     JPEG, GIF, WebP, BMP, ICO, AVIF or SVG. An SVG can hold scripts, so the answer is served such that nothing in it runs.
+         *     An SVG may give no size of its own, or one without meaning outside a page (`1em`).
+         *
+         *     An address that leads to this computer or its local network is not asked, also not after a redirect. The proxy that the
+         *     server's environment names is used.
+         *
+         *     What can go wrong, by `error.code`; `message` says it in more detail:
+         *     - `validation_failed` (422): this is no web address;
+         *     - `picture_address_not_allowed` (422): it leads to this computer or its local network;
+         *     - `picture_refused` (422): the site answered, but not with a picture for us: 403, 404, an error, redirects without end;
+         *     - `picture_unreachable` (422): there is no such site, no answer, or it did not come in time;
+         *     - `not_a_picture` (422): something else is there, usually a web page with the picture in it;
+         *     - `payload_too_large` (413): more than 10 MiB.
+         */
+        post: operations["fetchAvatarPicture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/{agentId}/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give an Agent another little monster, or its own again
+         * @description `face` null gives it back the one its id gives. Either way a picture it had is dropped. An avatar is not part of the
+         *     Agent's configuration: `configVersion` and `updatedAt` stay, and an Agent at work goes on. 404 for a deleted Agent.
+         */
+        put: operations["putAgentAvatar"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/{agentId}/avatar/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The picture that is an Agent's avatar
+         * @description Always the present one. With its version as `v` the browser may keep it for good, as another picture has another
+         *     version; without `v`, or with an old one, it asks again each time. Deleted Agents keep theirs. 404 when the Agent's
+         *     avatar is no picture.
+         */
+        get: operations["getAgentAvatarPicture"];
+        /**
+         * Make a picture an Agent's avatar
+         * @description The bytes, with the picture's type as `Content-Type`: a square of 64 to 1024 pixels a side and at most 512 KiB. They
+         *     are kept here as they come and take the place of the picture or the monster chosen before. As with `putAgentAvatar`,
+         *     the Agent's configuration stays and an Agent at work goes on. 404 for a deleted Agent.
+         */
+        put: operations["putAgentAvatarPicture"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/{agentId}/folder": {
         parameters: {
             query?: never;
@@ -5786,10 +5897,10 @@ export interface components {
             };
         };
         /**
-         * @description - not_found: the resource does not exist (404) - validation_failed: validation failed (422) - precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version), or what an approved manage card showed changed before it was made (412) - payload_too_large: exceeds the size limit (413) - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409) - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails) - agent_not_idle: an operation that needs the Agent to be idle (deleting an Agent, deleting a project, reopening the session, the platform commands /new /reload /compact /resume, exporting the session) was rejected because it is busy (409) - session_missing: the Agent's session is missing, and reopening the session must be confirmed first (409) - session_none: there is no Pi session yet to compact or export (409) - console_command_failed: the platform command ran but could not finish (409) - template_deleted: the source template has been deleted and cannot be copied again (409) - name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of a built-in Skill (`loopctl`, `loop-now-manager`), a duplicate external identity name, or the name of another drawing of the project - path_conflict: folder source subdirectories duplicate or contain each other (409) - forbidden_origin: the Origin is not on the allowlist (403) - invalid_host: the Host is not on the allowlist (403) - unauthenticated: the token is missing, invalid, expired or revoked, or its identity has been deleted (401) - forbidden: the identity is valid but not allowed to do this (403) - sleep_conflict: the run is stale, the action content conflicts, the node has already been submitted, or a different active sleep already exists (409) - run_not_queued: the queued item to promote to an interrupt, withdraw or cancel is no longer in the queue: its run has been picked up, started or finished, or the message has been read or cancelled (409) - run_not_active: when stopping a reply, this run has already ended (409) - background_task_not_found: the Agent has no background task with this id (404) - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails) - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails) - approval_denied: the person rejected what an Agent asked to change in projects or Agents (a manage permission request); nothing was changed (403; the message carries the reason they typed) - approval_timeout: no one answered what an Agent asked to change before the wait ended (the call ended, or 9 minutes passed); nothing was changed (409) - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409) - action_conflict: the same actionId was used for an action with different content (409) - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422) - plugin_confirmation_required: installing or updating a plugin from an unofficial source must be confirmed (409) - plugin_version_conflict: the same plugin is already installed with the same version number but different content (409) - plugin_not_enabled: the plugin is not enabled in the project, or is disabled globally (409) - plugin_blocked: a blocking Hook of a plugin stopped this operation; message carries the plugin id and the reason (409) - plugin_failed: the plugin reported an error while handling the request; message carries the reason the plugin gave (502) - plugin_timeout: the plugin did not respond in time (504) - text_generation_unavailable: no runtime that writes with AI is ready on this computer; the message says how to set one up (409) - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502) - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409) - path_picker_busy: a dialog to choose a path is already open (409) - browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409) - browser_stop_unconfirmed: Stop all (POST /browser/stop) closed the tabs, or asked to, but the browser extension did not say which Agent tabs it has left (an error, no answer in time, a disconnect first, or no list in time from an extension older than 0.3.1); the message says why (502) - remote_access_off: a pairing code needs the remote door to be listening (409) - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403) - rate_limited: too many attempts; try again in a minute (429) - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409) - relay_signed_out: this needs a signed-in Loop Now account (409) - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502) - terminal_unavailable: this console may not use the terminal now: the switch is off, this server cannot run terminals, or this device may not use them (403, details is TerminalUnavailableDetails) - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403) - terminal_limit: the most terminals that may run at once (8) are running (409) - drawing_unreadable: the file of the drawing cannot be read as a drawing now (it is something else, or only half written); it was left as it is (409) - working_folder_missing: the folder the person picked for the Agent (Agent.workingDirectory) is not a folder on this computer any more (409) - internal_error: internal server error (500)
+         * @description - not_found: the resource does not exist (404) - validation_failed: validation failed (422) - precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version), or what an approved manage card showed changed before it was made (412) - payload_too_large: exceeds the size limit (413) - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409) - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails) - agent_not_idle: an operation that needs the Agent to be idle (deleting an Agent, deleting a project, reopening the session, the platform commands /new /reload /compact /resume, exporting the session) was rejected because it is busy (409) - session_missing: the Agent's session is missing, and reopening the session must be confirmed first (409) - session_none: there is no Pi session yet to compact or export (409) - console_command_failed: the platform command ran but could not finish (409) - template_deleted: the source template has been deleted and cannot be copied again (409) - name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of a built-in Skill (`loopctl`, `loop-now-manager`), a duplicate external identity name, or the name of another drawing of the project - path_conflict: folder source subdirectories duplicate or contain each other (409) - forbidden_origin: the Origin is not on the allowlist (403) - invalid_host: the Host is not on the allowlist (403) - unauthenticated: the token is missing, invalid, expired or revoked, or its identity has been deleted (401) - forbidden: the identity is valid but not allowed to do this (403) - sleep_conflict: the run is stale, the action content conflicts, the node has already been submitted, or a different active sleep already exists (409) - run_not_queued: the queued item to promote to an interrupt, withdraw or cancel is no longer in the queue: its run has been picked up, started or finished, or the message has been read or cancelled (409) - run_not_active: when stopping a reply, this run has already ended (409) - background_task_not_found: the Agent has no background task with this id (404) - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails) - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails) - approval_denied: the person rejected what an Agent asked to change in projects or Agents (a manage permission request); nothing was changed (403; the message carries the reason they typed) - approval_timeout: no one answered what an Agent asked to change before the wait ended (the call ended, or 9 minutes passed); nothing was changed (409) - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409) - action_conflict: the same actionId was used for an action with different content (409) - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422) - plugin_confirmation_required: installing or updating a plugin from an unofficial source must be confirmed (409) - plugin_version_conflict: the same plugin is already installed with the same version number but different content (409) - plugin_not_enabled: the plugin is not enabled in the project, or is disabled globally (409) - plugin_blocked: a blocking Hook of a plugin stopped this operation; message carries the plugin id and the reason (409) - plugin_failed: the plugin reported an error while handling the request; message carries the reason the plugin gave (502) - plugin_timeout: the plugin did not respond in time (504) - text_generation_unavailable: no runtime that writes with AI is ready on this computer; the message says how to set one up (409) - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502) - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409) - path_picker_busy: a dialog to choose a path is already open (409) - browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409) - browser_stop_unconfirmed: Stop all (POST /browser/stop) closed the tabs, or asked to, but the browser extension did not say which Agent tabs it has left (an error, no answer in time, a disconnect first, or no list in time from an extension older than 0.3.1); the message says why (502) - remote_access_off: a pairing code needs the remote door to be listening (409) - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403) - rate_limited: too many attempts; try again in a minute (429) - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409) - relay_signed_out: this needs a signed-in Loop Now account (409) - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502) - terminal_unavailable: this console may not use the terminal now: the switch is off, this server cannot run terminals, or this device may not use them (403, details is TerminalUnavailableDetails) - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403) - terminal_limit: the most terminals that may run at once (8) are running (409) - drawing_unreadable: the file of the drawing cannot be read as a drawing now (it is something else, or only half written); it was left as it is (409) - working_folder_missing: the folder the person picked for the Agent (Agent.workingDirectory) is not a folder on this computer any more (409) - not_a_picture: what is at the address of a picture is something else, usually a web page (422) - picture_refused: the site has no picture for us at this address: it refused, has nothing there, or redirects without end (422) - picture_unreachable: the address of a picture gave no answer, or not in time (422) - picture_address_not_allowed: the address of a picture leads to this computer or its local network (422) - internal_error: internal server error (500)
          * @enum {string}
          */
-        ErrorCode: "verification_in_progress" | "verification_operation_conflict" | "verification_unsupported" | "already_answered" | "question_expired" | "question_closed" | "not_found" | "validation_failed" | "precondition_failed" | "payload_too_large" | "agent_busy" | "agent_not_idle" | "session_missing" | "session_none" | "console_command_failed" | "template_deleted" | "name_conflict" | "path_conflict" | "forbidden_origin" | "invalid_host" | "unauthenticated" | "forbidden" | "internal_error" | "sleep_conflict" | "task_conflict" | "run_not_queued" | "run_not_active" | "action_conflict" | "task_not_idle" | "credential_selection_required" | "cli_auth_in_progress" | "credential_selection_mode_conflict" | "credential_account_deleted" | "credential_scope_mismatch" | "project_credential_required" | "import_operation_conflict" | "import_in_progress" | "import_scan_expired" | "import_source_conflict" | "import_provenance_key_changed" | "import_duplicate_source" | "import_source_changed" | "plugin_source_failed" | "plugin_confirmation_required" | "plugin_version_conflict" | "plugin_not_enabled" | "plugin_blocked" | "plugin_failed" | "plugin_timeout" | "runtime_in_use" | "text_generation_unavailable" | "text_generation_failed" | "path_picker_unavailable" | "path_picker_busy" | "browser_not_connected" | "browser_stop_unconfirmed" | "remote_access_off" | "pairing_code_invalid" | "rate_limited" | "relay_signed_in" | "relay_signed_out" | "relay_failed" | "terminal_unavailable" | "confirmation_required" | "terminal_limit" | "drawing_unreadable" | "working_folder_missing" | "background_task_not_found" | "background_task_ended" | "permission_request_answered" | "task_workspace_not_kept" | "approval_denied" | "approval_timeout";
+        ErrorCode: "verification_in_progress" | "verification_operation_conflict" | "verification_unsupported" | "already_answered" | "question_expired" | "question_closed" | "not_found" | "validation_failed" | "precondition_failed" | "payload_too_large" | "agent_busy" | "agent_not_idle" | "session_missing" | "session_none" | "console_command_failed" | "template_deleted" | "name_conflict" | "path_conflict" | "forbidden_origin" | "invalid_host" | "unauthenticated" | "forbidden" | "internal_error" | "sleep_conflict" | "task_conflict" | "run_not_queued" | "run_not_active" | "action_conflict" | "task_not_idle" | "credential_selection_required" | "cli_auth_in_progress" | "credential_selection_mode_conflict" | "credential_account_deleted" | "credential_scope_mismatch" | "project_credential_required" | "import_operation_conflict" | "import_in_progress" | "import_scan_expired" | "import_source_conflict" | "import_provenance_key_changed" | "import_duplicate_source" | "import_source_changed" | "plugin_source_failed" | "plugin_confirmation_required" | "plugin_version_conflict" | "plugin_not_enabled" | "plugin_blocked" | "plugin_failed" | "plugin_timeout" | "runtime_in_use" | "text_generation_unavailable" | "text_generation_failed" | "path_picker_unavailable" | "path_picker_busy" | "browser_not_connected" | "browser_stop_unconfirmed" | "remote_access_off" | "pairing_code_invalid" | "rate_limited" | "relay_signed_in" | "relay_signed_out" | "relay_failed" | "terminal_unavailable" | "confirmation_required" | "terminal_limit" | "drawing_unreadable" | "working_folder_missing" | "not_a_picture" | "picture_refused" | "picture_unreachable" | "picture_address_not_allowed" | "background_task_not_found" | "background_task_ended" | "permission_request_answered" | "task_workspace_not_kept" | "approval_denied" | "approval_timeout";
         /**
          * @description - credential_unavailable: the credential is unavailable (it must be entered again, or it has become invalid)
          *     - cli_install_failed: installing the CLI failed
@@ -9889,6 +10000,36 @@ export interface components {
              *     one. It is a drawing like any other, for people and Agents; a copy of it is an ordinary one.
              */
             progress: boolean;
+        };
+        /** @description One of the console's little monsters (web/src/lib/avatar.ts) */
+        AgentFace: {
+            /** @enum {string} */
+            kind: "ghost" | "cat" | "bear" | "frog" | "bunny" | "cactus" | "cyclops" | "alien" | "chick" | "mushroom" | "cloud" | "urchin" | "dragon" | "drop" | "penguin" | "bull";
+            /** @enum {string} */
+            color: "coral" | "amber" | "lime" | "mint" | "sky" | "blue" | "violet" | "pink" | "sand" | "slate";
+        };
+        /** @description The avatar chosen for an Agent. Exactly one of `face` and `picture` is set, or neither when it was given back its own */
+        AgentAvatar: {
+            /** Format: uuid */
+            agentId: string;
+            /** @description A little monster chosen in place of its own */
+            face: components["schemas"]["AgentFace"] | null;
+            /** @description A picture: GET /agents/{agentId}/avatar/picture */
+            picture: {
+                /** @description Follows from the picture's content; for the `v` of its address */
+                version: string;
+            } | null;
+        };
+        AgentAvatarList: {
+            avatars: components["schemas"]["AgentAvatar"][];
+        };
+        AgentAvatarInput: {
+            /** @description null is the Agent's own */
+            face: components["schemas"]["AgentFace"] | null;
+        };
+        AvatarPictureFetch: {
+            /** @description An `http` or `https` address */
+            url: string;
         };
         DrawingList: {
             /** @description Last changed first */
@@ -16370,6 +16511,164 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    listAgentAvatars: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The chosen avatars */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentAvatarList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    fetchAvatarPicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AvatarPictureFetch"];
+            };
+        };
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["DrawingFilePolicy"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    putAgentAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentAvatarInput"];
+            };
+        };
+        responses: {
+            /** @description The avatar as it is now; both `face` and `picture` are null when it is the Agent's own */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentAvatar"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getAgentAvatarPicture: {
+        parameters: {
+            query?: {
+                /** @description The `picture.version` of the Agent's avatar */
+                v?: string;
+            };
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    /** @description The first when `v` is the present version */
+                    "Cache-Control": "private, max-age=31536000, immutable" | "no-cache";
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putAgentAvatarPicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/png": string;
+                "image/jpeg": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description The avatar as it is now */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentAvatar"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["ValidationFailed"];
         };

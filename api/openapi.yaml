@@ -2976,6 +2976,160 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /agent-avatars:
+    get:
+      tags: [agents]
+      operationId: listAgentAvatars
+      x-access: console
+      summary: The avatars that were chosen, of all Agents
+      description: |
+        An Agent that is not in the list has its own face: the little monster that the console works out from its id. Agents
+        of every project and of the platform are in it, deleted ones too, as their old messages and steps are still shown.
+        No event tells about a change; the console asks again.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The chosen avatars
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentAvatarList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /agent-avatars/fetch:
+    post:
+      tags: [agents]
+      operationId: fetchAvatarPicture
+      x-access: console
+      summary: Get the picture at an address on the web, to cut an avatar out of it
+      description: |
+        Returns the bytes as the site gave them; nothing is kept. The console cannot do this itself, as a page may not read
+        another site's picture.
+
+        `http` and `https`, at most 5 redirects, 15 seconds in all and 10 MiB. What the picture is comes from its bytes: PNG,
+        JPEG, GIF, WebP, BMP, ICO, AVIF or SVG. An SVG can hold scripts, so the answer is served such that nothing in it runs.
+        An SVG may give no size of its own, or one without meaning outside a page (`1em`).
+
+        An address that leads to this computer or its local network is not asked, also not after a redirect. The proxy that the
+        server's environment names is used.
+
+        What can go wrong, by `error.code`; `message` says it in more detail:
+        - `validation_failed` (422): this is no web address;
+        - `picture_address_not_allowed` (422): it leads to this computer or its local network;
+        - `picture_refused` (422): the site answered, but not with a picture for us: 403, 404, an error, redirects without end;
+        - `picture_unreachable` (422): there is no such site, no answer, or it did not come in time;
+        - `not_a_picture` (422): something else is there, usually a web page with the picture in it;
+        - `payload_too_large` (413): more than 10 MiB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AvatarPictureFetch" }
+      responses:
+        "200":
+          headers:
+            Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }
+            Loop-Now-Version: { $ref: "#/components/headers/Version" }
+            Content-Security-Policy: { $ref: "#/components/headers/DrawingFilePolicy" }
+            X-Content-Type-Options: { $ref: "#/components/headers/RawFileNoSniff" }
+          description: The picture
+          content:
+            "image/*":
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /agents/{agentId}/avatar:
+    parameters:
+      - $ref: "#/components/parameters/AgentId"
+    put:
+      tags: [agents]
+      operationId: putAgentAvatar
+      x-access: console
+      summary: Give an Agent another little monster, or its own again
+      description: |
+        `face` null gives it back the one its id gives. Either way a picture it had is dropped. An avatar is not part of the
+        Agent's configuration: `configVersion` and `updatedAt` stay, and an Agent at work goes on. 404 for a deleted Agent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentAvatarInput" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The avatar as it is now; both `face` and `picture` are null when it is the Agent's own
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentAvatar" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /agents/{agentId}/avatar/picture:
+    parameters:
+      - $ref: "#/components/parameters/AgentId"
+    get:
+      tags: [agents]
+      operationId: getAgentAvatarPicture
+      x-access: console
+      summary: The picture that is an Agent's avatar
+      description: |
+        Always the present one. With its version as `v` the browser may keep it for good, as another picture has another
+        version; without `v`, or with an old one, it asks again each time. Deleted Agents keep theirs. 404 when the Agent's
+        avatar is no picture.
+      parameters:
+        - name: v
+          in: query
+          required: false
+          schema: { type: string }
+          description: The `picture.version` of the Agent's avatar
+      responses:
+        "200":
+          headers:
+            Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }
+            Loop-Now-Version: { $ref: "#/components/headers/Version" }
+            Cache-Control: { required: true, schema: { type: string, enum: ["private, max-age=31536000, immutable", "no-cache"] }, description: The first when `v` is the present version }
+            X-Content-Type-Options: { $ref: "#/components/headers/RawFileNoSniff" }
+          description: The picture
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [agents]
+      operationId: putAgentAvatarPicture
+      x-access: console
+      summary: Make a picture an Agent's avatar
+      description: |
+        The bytes, with the picture's type as `Content-Type`: a square of 64 to 1024 pixels a side and at most 512 KiB. They
+        are kept here as they come and take the place of the picture or the monster chosen before. As with `putAgentAvatar`,
+        the Agent's configuration stays and an Agent at work goes on. 404 for a deleted Agent.
+      requestBody:
+        required: true
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The avatar as it is now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentAvatar" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /agents/{agentId}/folder:
     parameters:
       - $ref: "#/components/parameters/AgentId"
@@ -12455,6 +12609,10 @@ components:
 - terminal_limit: the most terminals that may run at once (8) are running (409)
 - drawing_unreadable: the file of the drawing cannot be read as a drawing now (it is something else, or only half written); it was left as it is (409)
 - working_folder_missing: the folder the person picked for the Agent (Agent.workingDirectory) is not a folder on this computer any more (409)
+- not_a_picture: what is at the address of a picture is something else, usually a web page (422)
+- picture_refused: the site has no picture for us at this address: it refused, has nothing there, or redirects without end (422)
+- picture_unreachable: the address of a picture gave no answer, or not in time (422)
+- picture_address_not_allowed: the address of a picture leads to this computer or its local network (422)
 - internal_error: internal server error (500)
 ",
         "enum": [
@@ -12525,6 +12683,10 @@ components:
           "terminal_limit",
           "drawing_unreadable",
           "working_folder_missing",
+          "not_a_picture",
+          "picture_refused",
+          "picture_unreachable",
+          "picture_address_not_allowed",
           "background_task_not_found",
           "background_task_ended",
           "permission_request_answered",
@@ -17835,6 +17997,75 @@ components:
           description: |
             This is the project's progress drawing: Loop Now keeps it in step with the project's tasks. A project has at most
             one. It is a drawing like any other, for people and Agents; a copy of it is an ordinary one.
+
+    AgentFace:
+      description: One of the console's little monsters (web/src/lib/avatar.ts)
+      type: object
+      required: [kind, color]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [ghost, cat, bear, frog, bunny, cactus, cyclops, alien, chick, mushroom, cloud, urchin, dragon, drop, penguin, bull]
+        color:
+          type: string
+          enum: [coral, amber, lime, mint, sky, blue, violet, pink, sand, slate]
+
+    AgentAvatar:
+      description: The avatar chosen for an Agent. Exactly one of `face` and `picture` is set, or neither when it was given back its own
+      type: object
+      required: [agentId, face, picture]
+      additionalProperties: false
+      properties:
+        agentId: { type: string, format: uuid }
+        face:
+          description: A little monster chosen in place of its own
+          oneOf:
+            - $ref: "#/components/schemas/AgentFace"
+            - type: "null"
+        picture:
+          description: "A picture: GET /agents/{agentId}/avatar/picture"
+          oneOf:
+            - type: object
+              required: [version]
+              additionalProperties: false
+              properties:
+                version:
+                  description: Follows from the picture's content; for the `v` of its address
+                  type: string
+                  pattern: "^[0-9a-f]{16}$"
+            - type: "null"
+
+    AgentAvatarList:
+      type: object
+      required: [avatars]
+      additionalProperties: false
+      properties:
+        avatars:
+          type: array
+          items: { $ref: "#/components/schemas/AgentAvatar" }
+
+    AgentAvatarInput:
+      type: object
+      required: [face]
+      additionalProperties: false
+      properties:
+        face:
+          description: null is the Agent's own
+          oneOf:
+            - $ref: "#/components/schemas/AgentFace"
+            - type: "null"
+
+    AvatarPictureFetch:
+      type: object
+      required: [url]
+      additionalProperties: false
+      properties:
+        url:
+          description: An `http` or `https` address
+          type: string
+          minLength: 1
+          maxLength: 2048
 
     DrawingList:
       type: object
