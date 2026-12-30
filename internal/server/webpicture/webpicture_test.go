@@ -53,7 +53,7 @@ func TestKind(t *testing.T) {
 func TestOnTheWeb(t *testing.T) {
 	for address, want := range map[string]bool{
 		"93.184.216.34": true, "2606:2800:220:1:248:1893:25c8:1946": true,
-		"198.18.0.7": true, "198.19.255.254": true, "::ffff:198.18.0.7": true, // what Clash answers for any name
+		"198.18.0.7": true, "198.19.255.254": true, "::ffff:198.18.0.7": true, "2001:2::4c": true, // what Clash answers for any name
 		"127.0.0.1": false, "127.8.9.1": false, "::1": false, "0.0.0.0": false, "::": false,
 		"10.1.2.3": false, "172.16.0.1": false, "192.168.1.1": false, "fd00::1": false,
 		"169.254.169.254": false, "fe80::1": false, "fe80::1%en0": false,
@@ -68,7 +68,7 @@ func TestOnTheWeb(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, one := range own {
-		if a := netip.MustParsePrefix(one.String()).Addr(); OnTheWeb(a) && !proxyNames.Contains(a) {
+		if a := netip.MustParsePrefix(one.String()).Addr(); OnTheWeb(a) && !fromProxy(a) {
 			t.Errorf("%s is this computer's own address", a)
 		}
 	}

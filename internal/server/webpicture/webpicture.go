@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -224,14 +225,18 @@ func (f Fetcher) check(ctx context.Context, u *url.URL) error {
 	return errNotAllowed
 }
 
-// proxyNames are the addresses that proxies such as Clash give every name of the web (RFC 2544 keeps them for tests of
-// network devices, so they are nobody's).
-var proxyNames = netip.MustParsePrefix("198.18.0.0/15")
+// proxyNames are the addresses that proxies such as Clash give every name of the web. They are kept for tests of network
+// devices (RFC 2544, RFC 5180), so they are nobody's.
+var proxyNames = []netip.Prefix{netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("2001:2::/48")}
+
+func fromProxy(a netip.Addr) bool {
+	return slices.ContainsFunc(proxyNames, func(p netip.Prefix) bool { return p.Contains(a) })
+}
 
 // OnTheWeb reports whether an address is neither this computer's nor in its local network.
 func OnTheWeb(a netip.Addr) bool {
 	a = a.Unmap().WithZone("")
-	if proxyNames.Contains(a) {
+	if fromProxy(a) {
 		return true
 	}
 	if !a.IsGlobalUnicast() || a.IsPrivate() {
