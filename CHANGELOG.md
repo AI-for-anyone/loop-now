@@ -4,6 +4,28 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.10.1
+
+Drawings opened in a browser now work as a multi-tab workspace like a standalone board: keep several drawings open across tabs with undo preserved, and switch to an overview of all projects and their drawings in one place. Every Agent can also have a custom avatar—paste, drop, pick a picture, or paste an image URL from the web, crop it locally, or choose another little monster. Deleting an Agent now cleans up its own chat history and built-in folder while keeping past task records, sent messages, and historical usage totals on the Stats page. Coming from v0.10.0 or earlier, choose **Download and Update** in the menu bar or the console sidebar; the database is backed up and updated by itself at the first start.
+
+### Deleting an Agent also deletes its chats and built-in folder (#301)
+
+- Deleting an Agent or project now removes each deleted Agent's chats, built-in folder and unused images. Loop Now also cleans up leftovers from earlier deletions.
+- Local working folders, past task records, Inbox messages and historical usage stay available. The Stats page includes usage from deleted Agents in its totals and model breakdown.
+- The confirmation dialogs explain what will be deleted and what will stay.
+
+### Drawing tabs and a project overview in the browser (#300)
+
+- Switch between drawings from different projects in one browser window. The three most recent editors keep their undo history and selected tool. Double-click a tab to rename it, or look for the orange dot when an Agent has made changes.
+- Open the leftmost tab to browse previews across all projects, search by drawing or project name, and make a drawing in an empty project.
+- Drop .excalidraw files on the overview or a drawing to open each file in a new tab.
+
+### Choose an Agent's avatar (#299)
+
+- An Agent's three dots on the left side have "Change avatar": paste a picture, drag one in, choose a file, or paste the address of one on the web, then move and zoom it in a square. The settings page of the Agent leads there too.
+- The picture is kept on this computer. It is still there after a restart, without a network, and when the page it came from is gone.
+- You can also choose another little monster, or go back to the Agent's own. Changing an avatar does not interrupt an Agent at work.
+
 ## v0.10.0
 
 A feature release: every project has drawings now, its Agents draw, and a progress drawing follows the project's tasks by itself. Ask for a flow chart and it appears in the reply; click it and go on beside the conversation, or write on it and ask about it. A drawing also opens alone in a browser and can be looked at on the phone. What waits for you stays at the top of the left side, now with the messages Agents write to you, and you read and answer them right there. An Agent's folder, terminal, settings and inbox are in its three dots, and Agents on Claude Code can run a concrete model version. Coming from v0.9.0, v0.8.x or v0.7.0, choose **Download and Update** in the menu bar or the console sidebar; the database is backed up and updated by itself at the first start.
