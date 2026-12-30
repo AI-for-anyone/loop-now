@@ -50,10 +50,8 @@ func (s *Service) RenameProject(ctx context.Context, id uuid.UUID, name string) 
 	return p, err
 }
 
-// DeleteProject soft-deletes a project: each of its Agents is handled as a deleted Agent (stop Pi, delete credentials,
-// keep the working folder, session files and conversation history). A failed release in the executor is only logged:
-// the data is already deleted in the database, and the executor also cleans credentials out of the HOME of deleted
-// Agents when it starts.
+// DeleteProject removes the project's Agents along with their chats and built-in folders. Local working folders
+// are kept. If release fails after the database commit, startup retries the folder cleanup.
 func (s *Service) DeleteProject(ctx context.Context, id uuid.UUID) error {
 	ids, err := s.Store.DeleteProject(ctx, id)
 	if err != nil {

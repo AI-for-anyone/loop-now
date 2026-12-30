@@ -20,7 +20,7 @@ import (
 	"loop-now/internal/server/store"
 )
 
-// Releaser stops an Agent's Pi process and deletes its own HOME (called when an Agent is deleted).
+// Releaser stops an Agent's process and removes its built-in folder.
 type Releaser interface {
 	Release(ctx context.Context, agentID uuid.UUID) error
 }
@@ -229,9 +229,7 @@ func (s *Service) UpdateAgent(ctx context.Context, id uuid.UUID, p AgentPatch) (
 	return a, err
 }
 
-// DeleteAgent soft-deletes an idle Agent and tells the executor to stop its process and delete its own HOME. A failed
-// release in the executor is only logged: the Agent is already deleted in the database, and the executor also cleans up
-// the HOME of deleted Agents when it starts.
+// DeleteAgent removes an idle Agent and its private data. Startup retries folder cleanup if release fails.
 func (s *Service) DeleteAgent(ctx context.Context, id uuid.UUID) error {
 	if err := s.Store.SoftDeleteAgent(ctx, id); err != nil {
 		return err

@@ -156,6 +156,18 @@ func (f *fakeSource) MarkSessionMissing(_ context.Context, id uuid.UUID, _ *uuid
 
 func (f *fakeSource) DeletedAgentIDs(context.Context) ([]uuid.UUID, error) { return f.deleted, nil }
 
+func (f *fakeSource) LocalDirectoryPaths(context.Context) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var paths []string
+	for _, snap := range f.snaps {
+		if snap.WorkingDirectory != "" {
+			paths = append(paths, snap.WorkingDirectory)
+		}
+	}
+	return paths, nil
+}
+
 // update changes the Agent's config as a change that needs the runtime process restarted: the config version and the
 // restart version move.
 func (f *fakeSource) update(id uuid.UUID, fn func(s *agentconfig.Snapshot)) {
@@ -902,7 +914,20 @@ func TestCleanupStale(t *testing.T) {
 	b, _ := json.Marshal(pidRecord{PID: cmd.Process.Pid, InstanceID: uuid.NewString(), Hostname: "test-host", SessionDir: d.sessions, ProcessStart: start})
 	_ = os.WriteFile(d.pidFile, b, 0o600)
 	deletedID := uuid.Must(uuid.NewV7())
-	_ = os.MkdirAll(h.e.dirs(deletedID).home, 0o700)
+	old := h.e.dirs(deletedID)
+	if err := old.ensure(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(old.workspace, "notes"), filepath.Join(old.sessions, "chat"), filepath.Join(old.tmp, "file"), filepath.Join(old.root, "imported-session.jsonl")} {
+		if err := os.WriteFile(path, []byte("old"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(d.root, filepath.Join(old.workspace, "outside")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	h.src.deleted = []uuid.UUID{deletedID}
 
 	if err := h.e.CleanupStale(context.Background()); err != nil {
@@ -916,8 +941,11 @@ func TestCleanupStale(t *testing.T) {
 	if _, err := os.Stat(d.pidFile); !os.IsNotExist(err) {
 		t.Fatal("pi.pid should be deleted")
 	}
-	if _, err := os.Stat(h.e.dirs(deletedID).home); !os.IsNotExist(err) {
-		t.Fatal("the own HOME of a deleted Agent should be deleted")
+	if _, err := os.Lstat(old.root); !os.IsNotExist(err) {
+		t.Fatalf("the deleted Agent's folder remains: %v", err)
+	}
+	if _, err := os.Stat(d.workspace); err != nil {
+		t.Fatalf("the live Agent's workspace was removed: %v", err)
 	}
 }
 
@@ -979,7 +1007,7 @@ func TestCleanupStaleRecognizesRetitledPiByStartTime(t *testing.T) {
 	}
 }
 
-func TestReleaseRemovesHome(t *testing.T) {
+func TestReleaseRemovesAgentFolder(t *testing.T) {
 	h := newHarness(t, nil, "")
 	id := h.agent(nil)
 	h.exec(id, "hi")
@@ -990,8 +1018,8 @@ func TestReleaseRemovesHome(t *testing.T) {
 	if _, err := os.Stat(d.home); !os.IsNotExist(err) {
 		t.Fatal("the own HOME should be deleted after the release")
 	}
-	if _, err := os.Stat(d.workspace); err != nil {
-		t.Fatal("the workspace should be kept after the release")
+	if _, err := os.Lstat(d.root); !os.IsNotExist(err) {
+		t.Fatalf("the Agent folder remains after release: %v", err)
 	}
 	if h.e.Process(id).State != executor.ProcessStopped {
 		t.Fatal("the process should stop after the release")

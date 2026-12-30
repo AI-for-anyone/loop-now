@@ -4,14 +4,17 @@ package local
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/google/uuid"
+
+	"loop-now/internal/server/agentconfig"
 )
 
-func TestReleaseReadOnlyHomePreservesWorkspaceAndSessions(t *testing.T) {
+func TestReleaseRemovesWholeAgentFolderWithReadOnlyHome(t *testing.T) {
 	e := &Executor{o: Options{WorkRoot: t.TempDir()}, handoffs: map[uuid.UUID]*RuntimeHandoff{}}
 	id := uuid.New()
 	d := e.dirs(id)
@@ -22,8 +25,8 @@ func TestReleaseReadOnlyHomePreservesWorkspaceAndSessions(t *testing.T) {
 	if err := os.MkdirAll(cache, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{filepath.Join(cache, "source.go"), filepath.Join(d.workspace, "kept"), filepath.Join(d.sessions, "kept.jsonl"), d.pidFile} {
-		if err := os.WriteFile(p, []byte("preserved fixture"), 0444); err != nil {
+	for _, p := range []string{filepath.Join(cache, "source.go"), filepath.Join(d.workspace, "notes"), filepath.Join(d.sessions, "chat.jsonl"), filepath.Join(d.tmp, "scratch"), filepath.Join(d.root, "imported-session.jsonl"), d.prompt, d.pidFile} {
+		if err := os.WriteFile(p, []byte("private fixture"), 0444); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -37,15 +40,8 @@ func TestReleaseReadOnlyHomePreservesWorkspaceAndSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, p := range []string{d.home, d.pidFile} {
-		if _, err := os.Lstat(p); !os.IsNotExist(err) {
-			t.Fatalf("release retained %s: %v", p, err)
-		}
-	}
-	for _, p := range []string{filepath.Join(d.workspace, "kept"), filepath.Join(d.sessions, "kept.jsonl")} {
-		if b, err := os.ReadFile(p); err != nil || string(b) != "preserved fixture" {
-			t.Fatalf("release changed retained data: %q %v", b, err)
-		}
+	if _, err := os.Lstat(d.root); !os.IsNotExist(err) {
+		t.Fatalf("release retained the Agent folder: %v", err)
 	}
 }
 
@@ -66,6 +62,9 @@ func TestReleaseReadOnlyHomeDoesNotFollowLinks(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(outside, 0700) })
 	if err := os.Symlink(outside, filepath.Join(d.home, "host-cache")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(d.workspace, "local")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("missing", filepath.Join(d.home, "dangling")); err != nil {
@@ -161,5 +160,89 @@ func TestReleaseReadOnlyHomePermissionFailure(t *testing.T) {
 	}
 	if b, err := os.ReadFile(proof); err != nil || string(b) != "do not lose" {
 		t.Fatalf("failed release lost data: %q %v", b, err)
+	}
+}
+
+func TestCleanupProtectsWorkingFolderThroughAlias(t *testing.T) {
+	h := newHarness(t, nil, "")
+	id := h.agent(nil)
+	d := h.e.dirs(id)
+	if err := d.ensure(); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "my-work")
+	if err := os.Symlink(d.workspace, alias); err != nil {
+		t.Fatal(err)
+	}
+	h.src.update(id, func(s *agentconfig.Snapshot) { s.WorkingDirectory = alias })
+	h.src.deleted = []uuid.UUID{id}
+	if err := os.WriteFile(filepath.Join(alias, "notes"), []byte("mine"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.e.Release(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.e.CleanupStale(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(alias, "notes")); err != nil || string(b) != "mine" {
+		t.Fatalf("working folder changed through an alias: %q, %v", b, err)
+	}
+}
+
+func TestCleanupStaleSkipsLinkedAgentRoot(t *testing.T) {
+	h := newHarness(t, nil, "")
+	id := h.agent(nil)
+	d := h.e.dirs(id)
+	if err := os.MkdirAll(filepath.Dir(d.root), 0700); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, d.root); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"pi.pid", providerLinksFile} {
+		if err := os.WriteFile(filepath.Join(outside, name), []byte("mine"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.src.deleted = []uuid.UUID{id}
+	if err := h.e.CleanupStale(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"pi.pid", providerLinksFile} {
+		if b, err := os.ReadFile(filepath.Join(outside, name)); err != nil || string(b) != "mine" {
+			t.Errorf("outside file %s changed: %q, %v", name, b, err)
+		}
+	}
+}
+
+func TestReleaseUnlinksOnlyManagedProviderLinks(t *testing.T) {
+	h := newHarness(t, nil, "")
+	id := h.agent(nil)
+	d := h.e.dirs(id)
+	if err := d.ensure(); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	link := filepath.Join(d.home, "local")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("my-file", filepath.Join(outside, "keep")); err != nil {
+		t.Fatal(err)
+	}
+	record, _ := json.Marshal([]string{filepath.Join(link, "keep")})
+	if err := os.WriteFile(filepath.Join(d.root, providerLinksFile), record, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.e.Release(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(d.root); !os.IsNotExist(err) {
+		t.Fatalf("built-in folder remains: %v", err)
+	}
+	if target, err := os.Readlink(filepath.Join(outside, "keep")); err != nil || target != "my-file" {
+		t.Fatalf("user link changed: %q, %v", target, err)
 	}
 }

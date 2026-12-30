@@ -237,8 +237,8 @@ func (e *Executor) ClaudeProjectsDir(ctx context.Context) string {
 
 // purgeClaude cleans up the data Claude Code left for this workspace when an Agent is deleted or a task instance is
 // retired (both via Release). It only acts when claude created a session record directory for it: it first copies the
-// session records in that directory into the Agent's own sessions/claude (the platform's archive, kept just like Pi's
-// session files), then runs claude purge <workspace> -y. The target can only be a workspace under the platform's work
+// session records in that directory into the Agent's own sessions/claude (removed with the built-in folder),
+// then runs claude purge <workspace> -y. The target can only be a workspace under the platform's work
 // root that belongs to this Agent; any failing step is only logged.
 func (e *Executor) purgeClaude(ctx context.Context, agentID uuid.UUID) {
 	if e.o.RealHome == nil || e.claude == nil || e.log == nil {

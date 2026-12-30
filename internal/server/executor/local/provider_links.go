@@ -22,8 +22,15 @@ const providerLinksFile = "provider-links.json"
 // clearProviderLinks deletes the recorded links: only the links themselves in the Agent HOME and the Pi directory (on
 // Windows auth.json was a hard link, which is deleted too); it neither follows them nor touches what they point to.
 func clearProviderLinks(d agentDirs) error {
-	record := filepath.Join(d.root, providerLinksFile)
-	b, err := os.ReadFile(record)
+	root, err := os.OpenRoot(d.root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	b, err := root.ReadFile(providerLinksFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -36,18 +43,23 @@ func clearProviderLinks(d agentDirs) error {
 			if !within(d.home, l) && l != filepath.Join(d.pi, "auth.json") {
 				continue
 			}
-			info, err := os.Lstat(l)
+			// A parent of the recorded link may itself have become a link since it was saved.
+			name, err := filepath.Rel(d.root, l)
+			if err != nil {
+				continue
+			}
+			info, err := root.Lstat(name)
 			if err != nil {
 				continue
 			}
 			if isLink(l, info) || (l == filepath.Join(d.pi, "auth.json") && info.Mode().IsRegular()) {
-				if err := os.Remove(l); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 					return err
 				}
 			}
 		}
 	}
-	return os.Remove(record)
+	return root.Remove(providerLinksFile)
 }
 
 func within(dir, path string) bool {
