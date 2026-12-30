@@ -16,7 +16,7 @@ From the manifest (`_locales/zh_CN/messages.json`, `description`):
 ## Description
 
 ```text
-Loop Now 是一个免费、开源、在你自己电脑上运行的工作台，让你的编程 Agent（Claude Code、Codex、Antigravity、Grok、Pi 等）组成一个团队一起干活。这个扩展让这些 Agent 能用你的 Chrome，而且由你说了算。
+Loop Now 是一个免费、源码公开、在你自己电脑上运行的工作台，让你的编程 Agent（Claude Code、Codex、Antigravity、Grok、Pi 等）组成一个团队一起干活。这个扩展让这些 Agent 能用你的 Chrome，而且由你说了算。
 
 • 一个标签组。Agent 开的标签都放在“Loop Now”标签组里，每个标签属于开它的那个 Agent。Agent 看不到、也碰不到你别的标签，或者别的 Agent 的标签。
 • 你来决定。Agent 开网站、点击、输入、按键、上传文件或关标签之前，Loop Now 会先问你：允许、这个网站都允许，或者拒绝。上传时会写清每个文件和要传到的网站。你给这个 Agent 允许过的网站，或者给了“完全放开”的 Agent，不再问。读页面和截图不问。
@@ -28,7 +28,7 @@ Loop Now 是一个免费、开源、在你自己电脑上运行的工作台，�
 
 需要同一台电脑上装着 Loop Now。用 Loop Now 桌面版时，扩展会自己连上；只装了 Loop Now 服务端时，用 Loop Now › 设置 › 浏览器 里的配对码连一次就行。
 
-Loop Now 开源（MIT-0）：https://github.com/AI-for-anyone/loop-now
+源码（MITNC-1.0）：https://github.com/AI-for-anyone/loop-now
 ```
 
 ## Links

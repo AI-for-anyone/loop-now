@@ -3,5 +3,5 @@
   "version": "0.1.0",
   "private": true,
   "description": "Clears native WebView cookies and website storage on sign-out for Loop Now mobile",
-  "license": "MIT-0"
+  "license": "SEE LICENSE IN LICENSE"
 }

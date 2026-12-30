@@ -9,7 +9,7 @@ description: Find out what the Chrome extension handles and stores, how it conne
 _Last updated: December 8, 2026_
 
 This page covers **Loop Now's Chrome extension** (“Loop Now” in the Chrome Web Store) and, at the end,
-[this website](#this-website). Loop Now is open-source software that runs on your own computer; the extension lets the
+[this website](#this-website). Loop Now is source-available software that runs on your own computer; the extension lets the
 Agents you run in Loop Now use your Chrome.
 
 ## In short

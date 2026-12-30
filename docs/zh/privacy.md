@@ -8,7 +8,7 @@ description: 查看 Chrome 扩展会处理和保存什么、如何找到本机�
 
 _最后更新：2026 年 12 月 8 日_
 
-本页说的是 **Loop Now 的 Chrome 扩展**（Chrome 应用商店里的“Loop Now”），最后一节说的是[本网站](#本网站)。Loop Now 是在你自己电脑上运行的开源软件；这个扩展让你在 Loop Now 里运行的 Agent 能用你的 Chrome。
+本页说的是 **Loop Now 的 Chrome 扩展**（Chrome 应用商店里的“Loop Now”），最后一节说的是[本网站](#本网站)。Loop Now 是在你自己电脑上运行的源码公开软件；这个扩展让你在 Loop Now 里运行的 Agent 能用你的 Chrome。
 
 ## 简单说
 

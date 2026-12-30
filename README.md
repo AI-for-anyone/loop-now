@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/AI-for-anyone/loop-now/releases/latest"><img src="https://img.shields.io/github/v/release/AI-for-anyone/loop-now?label=release" alt="Latest release"></a>
   <a href="https://github.com/AI-for-anyone/loop-now/stargazers"><img src="https://img.shields.io/github/stars/AI-for-anyone/loop-now?style=flat" alt="GitHub stars"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT--0-blue" alt="MIT-0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-blue" alt="MITNC-1.0"></a>
   <img src="https://img.shields.io/badge/desktop-macOS%20Apple%20silicon-black" alt="Desktop app: macOS Apple silicon">
   <img src="https://img.shields.io/badge/server-macOS%20%7C%20Linux-555" alt="Server: macOS and Linux">
 </p>
@@ -32,7 +32,7 @@
 
 # Loop Now
 
-Loop Now is a local, open-source workspace where your coding agents work as a team. Each Agent keeps its own folder,
+Loop Now is a local, source-available workspace where your coding agents work as a team. Each Agent keeps its own folder,
 conversation and tools; a Manager hands out tasks that run step by step — or in parallel — with review loops you can watch.
 Agents run on the CLIs you already use — Claude Code, Codex, Pi and more — with your own logins. Everything stays on your
 computer, and you can pick it up from your phone.
@@ -328,7 +328,7 @@ Loop Now is built with Loop Now: its own Agents plan, build, verify and merge mo
 
 ### License
 
-Loop Now is licensed under [MIT-0](LICENSE) (MIT No Attribution). Bundled third-party components such as Node.js keep their own licenses.
+Loop Now is licensed under [MITNC-1.0](LICENSE) (MIT + NO CLAUDE). Bundled third-party components such as Node.js keep their own licenses.
 
 ## Star History
 

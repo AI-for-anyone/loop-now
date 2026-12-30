@@ -51,4 +51,4 @@ Every page has an **Edit this page on GitHub** link. Content tracks the reposito
 
 ## License
 
-Copyright 2026 Loop Now contributors. Loop Now is licensed under [MIT No Attribution (MIT-0)](https://github.com/AI-for-anyone/loop-now/blob/main/LICENSE). Bundled third-party code and fonts retain their own licenses and notices.
+Copyright (c) 2026 Loop Now contributors. Loop Now is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](https://github.com/AI-for-anyone/loop-now/blob/main/LICENSE). Bundled third-party code and fonts retain their own licenses and notices.
