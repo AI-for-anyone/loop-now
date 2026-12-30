@@ -685,6 +685,63 @@ describe('drawings in the browser', () => {
   const alt = (code: string, target: Window | Element = window) => fireEvent.keyDown(target, { code, altKey: true })
   const stored = (storage = sessionStorage) => JSON.parse(storage.getItem(key)!)
 
+  it('reorders drawing tabs without navigating and remembers the new shortcuts', async () => {
+    const last = makeDrawing({ name: 'Last' })
+    const all = [...drawings, last]
+    const ids = all.map(({ id }) => id)
+    sessionStorage.setItem(key, JSON.stringify({ ids }))
+    const options = { drawings: all, path: page(plan.id) }
+    const view = await setup(options)
+    await editor('Plan')
+    const button = tab(/Last/)
+    const strip = button.parentElement!.parentElement!
+    Object.defineProperties(strip, { scrollWidth: { value: 400 }, clientWidth: { value: 300 } })
+    strip.getBoundingClientRect = () => new DOMRect(0, 0, 300, 32)
+    Array.from(strip.children).forEach((item, i) => {
+      item.getBoundingClientRect = () => new DOMRect(i * 100, 0, 100, 32)
+    })
+    const drag = (target: Element, pointerType = 'mouse', cancel = false) => {
+      const pointer = { pointerType, pointerId: 1, button: 0 }
+      fireEvent.pointerDown(target, { ...pointer, clientX: 350 })
+      if (target === button && pointerType === 'mouse') button.focus()
+      fireEvent.pointerMove(window, { ...pointer, clientX: 140 })
+      if (cancel) fireEvent.keyDown(window, { key: 'Escape' })
+      fireEvent.pointerUp(window, { ...pointer, clientX: 140 })
+    }
+    drag(button, 'touch')
+    drag(button.nextElementSibling!)
+    fireEvent.doubleClick(tab(/Plan/))
+    const input = screen.getByRole('textbox', { name: text.rename.name })
+    drag(input)
+    fireEvent.keyDown(input, { key: 'Escape' })
+    const previous = tab(/Plan/)
+    previous.focus()
+    drag(button, 'mouse', true)
+    fireEvent.click(button)
+    expect(stored().ids).toEqual(ids)
+    drag(button)
+    fireEvent.click(button)
+    expect(previous).toHaveFocus()
+    expect(view.router.state.location.pathname).toBe(options.path)
+    const order = [plan.id, last.id, progress.id, second.id]
+    expect(stored().ids).toEqual(order)
+    expect(stored(localStorage).ids).toEqual(order)
+    fireEvent.wheel(strip, { deltaY: 80 })
+    expect(strip.scrollLeft).toBe(80)
+    view.unmount()
+    await setup(options)
+    await editor('Plan')
+    alt('Digit2')
+    await editor('Last')
+    const focused = tab(/Last/)
+    focused.focus()
+    fireEvent.keyDown(focused, { key: 'ArrowLeft', altKey: true })
+    expect(focused).toHaveFocus()
+    expect(stored().ids[0]).toBe(last.id)
+    fireEvent.keyDown(window, { key: 'ArrowRight', altKey: true, shiftKey: true })
+    expect(stored().ids).toEqual(order)
+  })
+
   it('seeds a new window from local storage and waits for the list before removing missing drawings', async () => {
     localStorage.setItem(key, JSON.stringify({ ids: [second.id, 'missing'], lastProjectId: beta.id }))
     const { router, send } = await start(page(plan.id), false)
@@ -711,6 +768,29 @@ describe('drawings in the browser', () => {
     expect(tab(/Gone/)).toHaveAttribute('aria-selected', 'true')
     await user.click(home())
     expect(screen.getByRole('link', { name: 'Gone' })).toHaveAttribute('href', page(gone.id))
+  })
+
+  it('cancels a tab drag before Escape can leave the overview', async () => {
+    const ids = [plan.id, progress.id]
+    sessionStorage.setItem(key, JSON.stringify({ ids }))
+    const { user, router } = await start()
+    await editor('Plan')
+    await user.click(home())
+    await screen.findByRole('searchbox')
+    const button = tab(/Plan/)
+    button.focus()
+    const pointer = { pointerType: 'mouse', pointerId: 1, button: 0 }
+    fireEvent.pointerDown(button, { ...pointer, clientX: 50 })
+    fireEvent.pointerMove(window, { ...pointer, clientX: 200 })
+    expect(button.parentElement).toHaveAttribute('data-dragged')
+    fireEvent.keyDown(button, { key: 'Escape' })
+    expect(button.parentElement).not.toHaveAttribute('data-dragged')
+    fireEvent.pointerUp(window, { ...pointer, clientX: 200 })
+    fireEvent.click(button)
+    expect(router.state.location.pathname).toBe('/drawings')
+    expect(stored().ids).toEqual(ids)
+    fireEvent.keyDown(button, { key: 'Escape' })
+    await waitFor(() => expect(router.state.location.pathname).toBe(page(plan.id)))
   })
 
   it('can undo a deletion from the overview without leaving the overview', async () => {

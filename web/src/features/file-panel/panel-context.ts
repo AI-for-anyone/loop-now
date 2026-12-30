@@ -70,6 +70,7 @@ export interface FilePanelContextValue {
   openDrawings: ReadonlySet<string>
   // Opens a page, or goes to it when it is open; without an address it stays where it was.
   openPage: (page: PanelPageKind, address?: PanelPageAddress) => void
+  moveTab: (from: number, to: number) => void
   selectTab: (id: string) => void
   closeTab: (id: string) => void
   closePanel: () => void

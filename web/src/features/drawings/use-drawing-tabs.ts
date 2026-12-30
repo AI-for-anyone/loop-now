@@ -1,3 +1,4 @@
+import { moveItem } from '@/lib/tab-drag'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { drawingPath, type Drawing } from '@/api/drawings'
@@ -69,7 +70,10 @@ export function useDrawingTabs(activeId: string | undefined, drawings: readonly 
       void navigate(next ? drawingPath(next) : '/drawings', { replace: true })
     }
   }
-  return { ids: tabs.ids, lastProjectId, activeId, open, close, overview, toggle }
+  const move = (from: number, to: number) => {
+    setTabs((current) => ({ ...current, ids: moveItem(current.ids, from, to) }))
+  }
+  return { ids: tabs.ids, lastProjectId, activeId, move, open, close, overview, toggle }
 }
 
 export type DrawingTabs = ReturnType<typeof useDrawingTabs>
