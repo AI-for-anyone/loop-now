@@ -700,6 +700,30 @@ describe('drawings in the browser', () => {
     await waitFor(() => expect(stored().ids).toEqual([plan.id, progress.id]))
   })
 
+  it('keeps a deleted URL open for recovery even after a reload without any drawing metadata', async () => {
+    const gone = makeDrawing({ name: 'Gone' })
+    const { user, fake } = await start(page(gone.id))
+    fake.state.deleted.set(gone.id, gone)
+    await screen.findByText(text.state.gone)
+    expect(stored().ids).toEqual([gone.id])
+    await user.click(screen.getByRole('button', { name: text.state.bringBack }))
+    expect(await editor('Gone')).toBeVisible()
+    expect(tab(/Gone/)).toHaveAttribute('aria-selected', 'true')
+    await user.click(home())
+    expect(screen.getByRole('link', { name: 'Gone' })).toHaveAttribute('href', page(gone.id))
+  })
+
+  it('can undo a deletion from the overview without leaving the overview', async () => {
+    const { user, router } = await start('/drawings')
+    await user.click(await screen.findByRole('button', { name: text.actions(plan.name) }))
+    await user.click(await screen.findByRole('menuitem', { name: text.menu.delete }))
+    await screen.findByText(text.deleted(plan.name))
+    await waitFor(() => expect(screen.queryByRole('link', { name: plan.name })).toBeNull())
+    await user.click(screen.getByRole('button', { name: text.undo }))
+    expect(await screen.findByRole('link', { name: plan.name })).toBeVisible()
+    expect(router.state.location.pathname).toBe('/drawings')
+  })
+
   it('keeps the editor and its focus through other tabs and the overview and marks only unseen Agent changes', async () => {
     sessionStorage.setItem(key, JSON.stringify({ ids: [second.id], lastProjectId: null }))
     const { user, send, router } = await start()
