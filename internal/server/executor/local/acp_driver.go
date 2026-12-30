@@ -629,6 +629,19 @@ func (ad acpDriver) attach(p *proc) {
 			ad.e.storeCommands(p, ad.runtimeCommands(commands))
 		})
 		ap.SetSelfTurns(func(about string) runturn.SelfTurn { return ad.e.selfTurnBegan(p, about) })
+		// Full access can grant an action, but only the person can answer a question.
+		if asker := ad.e.o.Permissions; asker != nil {
+			ap.SetElicitation(func(ctx context.Context, form acp.ElicitRequest) acp.ElicitAnswer {
+				run := p.curRun.Load()
+				if run == nil {
+					return acp.ElicitAnswer{Cancelled: true}
+				}
+				return asker.AskPermission(ctx, executor.PermissionAsk{
+					AgentID: p.agentID, RunID: *run, Runtime: p.drv.runtime(), Kind: executor.PermissionQuestion,
+					Title: form.Title(), Question: &form,
+				})
+			})
+		}
 		if p.mode != executor.ModeFull {
 			ap.SetPermissions(func(ctx context.Context, r acp.PermissionRequest) bool {
 				if server := acpToolServer(r); server != "" && serverIn(p.toolServers, server) {

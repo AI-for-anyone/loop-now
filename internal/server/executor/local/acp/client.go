@@ -117,8 +117,9 @@ type Client struct {
 	pending map[int64]chan reply
 	turn    *turn
 	loading *loading
-	// permit answers permission requests; asking cancels each one still waiting for its answer, by request id.
+	// asking cancels both permissions and forms still waiting for a reply, by request ID.
 	permit   PermissionFunc
+	elicit   ElicitFunc
 	asking   map[string]context.CancelCauseFunc
 	closed   bool
 	observer Observer
@@ -313,8 +314,12 @@ func (c *Client) handle(line []byte) {
 
 // answer replies to a request from the agent: a permission request gets the agent's own allow option (allow always
 // first, then allow once), or with RejectPermissions its reject option (reject once first, then reject always);
-// anything else (file system, terminal: the client offers neither) gets "method not found".
+// forms ask the person in any mode. Anything else gets "method not found".
 func (c *Client) answer(id json.RawMessage, method string, params json.RawMessage) {
+	if method == "elicitation/create" {
+		c.askElicitation(id, params)
+		return
+	}
 	if method == "session/request_permission" && c.askPermission(id, params) {
 		return
 	}

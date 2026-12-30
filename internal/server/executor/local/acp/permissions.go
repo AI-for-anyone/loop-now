@@ -101,6 +101,10 @@ func pickOption(p permissionParams, kinds []string) string {
 func (c *Client) endPermissions(cause error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.endPermissionsLocked(cause)
+}
+
+func (c *Client) endPermissionsLocked(cause error) {
 	for key, cancel := range c.asking {
 		delete(c.asking, key)
 		cancel(cause)

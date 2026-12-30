@@ -4,9 +4,33 @@ import (
 	"encoding/json"
 	"testing"
 
+	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/acp"
 )
+
+func TestACPElicitationInEveryPermissionMode(t *testing.T) {
+	asker := newFakeAsker()
+	h := newACPHarness(t, "agy", withAsker(asker))
+	asker.set(executor.PermissionAnswer{Approved: true, QuestionAnswer: &executor.RuntimeQuestionAnswer{
+		Answers: []executor.RuntimeQuestionItemAnswer{{ID: "q1", Selected: []string{"opt_2"}}},
+	}}, false)
+	for _, mode := range []string{executor.ModeFull, executor.ModeSupervised, executor.ModeAuto, executor.ModeAcceptEdits} {
+		id := h.acpAgent(func(s *agentconfig.Snapshot) { s.PermissionMode = mode })
+		res, _ := h.exec(id, "fake:elicit")
+		if res.Outcome != executor.OutcomeCompleted || res.Text != `{"action":"accept","content":{"q1":"opt_2"}}` {
+			t.Fatalf("%s: %+v", mode, res)
+		}
+		select {
+		case q := <-asker.asking:
+			if q.Kind != executor.PermissionQuestion || q.AgentID != id || q.Title != "Which scope should we use?" || q.Question == nil || len(q.Question.Questions) != 1 {
+				t.Fatalf("%s: %+v", mode, q)
+			}
+		default:
+			t.Fatalf("%s: no question", mode)
+		}
+	}
+}
 
 // Grok (0.3) asks about an edit with no content, its rawInput in Claude Code's shape ("variant" SearchReplace or
 // Write): shown as the path and the lines removed and added, or the new content.

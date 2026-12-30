@@ -39,8 +39,9 @@ func (c *Client) Initialize(ctx context.Context, name, version string) (Agent, e
 		Meta json.RawMessage `json:"_meta"`
 	}
 	params := map[string]any{"protocolVersion": ProtocolVersion,
-		"clientCapabilities": map[string]any{"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false},
-		"clientInfo":         map[string]any{"name": name, "version": version}}
+		"clientCapabilities": map[string]any{"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false,
+			"elicitation": map[string]any{"form": map[string]any{}}},
+		"clientInfo": map[string]any{"name": name, "version": version}}
 	if err := c.Call(ctx, "initialize", params, &out); err != nil {
 		return Agent{}, err
 	}
@@ -315,10 +316,10 @@ func (c *Client) prompt(ctx context.Context, sessionID, text string, sink runtur
 	c.turn = t
 	c.mu.Unlock()
 	defer func() {
-		c.endPermissions(executor.CancelReplyEnded)
 		c.mu.Lock()
 		if c.turn == t {
 			c.turn = nil
+			c.endPermissionsLocked(executor.CancelReplyEnded)
 		}
 		c.mu.Unlock()
 	}()
