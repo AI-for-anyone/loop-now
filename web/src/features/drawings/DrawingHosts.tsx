@@ -60,7 +60,8 @@ function DrawingHost({ drawingId, slot, focusRequest, back }: { drawingId: strin
   // its editor is there (DrawingEditor).
   useEffect(() => {
     if (!slot) return
-    if (focusRequest === undefined) slot.focus({ preventScroll: true })
+    // On a fast double click the tab name can already have focus by the time the route changes.
+    if (focusRequest === undefined && !document.activeElement?.closest('[role="tablist"] input')) slot.focus({ preventScroll: true })
     if (document.activeElement === slot || document.activeElement === slot.closest('[data-file-panel]')) focusDrawing(host)
   }, [slot, host, focusRequest])
 

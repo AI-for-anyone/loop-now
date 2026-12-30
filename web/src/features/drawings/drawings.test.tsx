@@ -770,6 +770,23 @@ describe('drawings in the browser', () => {
     expect(stored().ids).toEqual([])
   })
 
+  it('keeps a fast double click in the name field when the tab finishes opening', async () => {
+    sessionStorage.setItem(key, JSON.stringify({ ids: [second.id], lastProjectId: null }))
+    const { user } = await start()
+    await editor('Plan')
+    const other = tab(/Progress.*beta/)
+    // Both clicks land before the router finishes switching drawings.
+    await act(async () => {
+      fireEvent.click(other)
+      fireEvent.click(other)
+      fireEvent.doubleClick(other)
+    })
+    await editor('Progress')
+    expect(screen.getByRole('textbox', { name: text.rename.name })).toHaveFocus()
+    await user.keyboard('Design{Enter}')
+    expect(await screen.findByRole('tab', { name: /Design.*beta/ })).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('renames in place, respects composition and text editing, and keeps the name on conflict or cancellation', async () => {
     const { user, fake } = await start()
     const canvas = within(await editor('Plan')).getByRole('textbox')
