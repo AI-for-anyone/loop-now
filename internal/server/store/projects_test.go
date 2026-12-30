@@ -258,9 +258,8 @@ func TestDeleteProject(t *testing.T) {
 		t.Fatalf("after the delete there should be no live Agents, encrypted credentials or Manager: %d %d %v", live, creds, mgr)
 	}
 	var msgs int
-	_ = e.s.Pool.QueryRow(e.ctx, `SELECT count(*) FROM conversation_messages WHERE agent_id = $1`, busy.ID).Scan(&msgs)
-	if msgs == 0 {
-		t.Fatal("the conversation history should be kept")
+	if err := e.s.Pool.QueryRow(e.ctx, `SELECT count(*) FROM conversation_messages WHERE agent_id = $1`, busy.ID).Scan(&msgs); err != nil || msgs != 0 {
+		t.Fatalf("the project still has chat messages: %d, %v", msgs, err)
 	}
 	_, err = e.s.CreateAgent(e.ctx, store.ProjectScope(p.ID), "newcomer", "anthropic", "claude-x", "")
 	wantErrCode(t, err, apperr.CodeNotFound)

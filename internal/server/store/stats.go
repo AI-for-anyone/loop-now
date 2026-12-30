@@ -237,8 +237,9 @@ type StatsProcess struct {
 	PiColdStartAvgMs *float64 `json:"piColdStartAvgMs"`
 }
 
-// statsScope is the condition for non-deleted Agents in the scope; a is agents, and $1 and $2 are ScopeFilter.args().
-const statsScope = `a.deleted_at IS NULL AND ($1 IS NULL OR a.project_id = $1) AND (NOT $2 OR a.project_id IS NULL)`
+// Token statistics keep the cost of deleted Agents. Other metrics only cover live Agents.
+const statsUsageScope = `($1 IS NULL OR a.project_id = $1) AND (NOT $2 OR a.project_id IS NULL)`
+const statsScope = `a.deleted_at IS NULL AND ` + statsUsageScope
 
 // statsBucket returns the index of the bucket that time x falls in: $3 is from and $5 is the bucket width in
 // microseconds; x is not earlier than from.
@@ -292,7 +293,7 @@ func (r *statsRuns) wakeSpan() *float64 {
 	return &v
 }
 
-// Stats summarizes the statistics of non-deleted Agents in the scope within [from, to), bucketed by step (the first
+// Stats summarizes the statistics of Agents in the scope within [from, to), bucketed by step (the first
 // bucket starts at from, the last bucket ends at to).
 // Usage counts by record time, runs (regular runs and task turns, only those that were dispatched) by queue time, and
 // questions by send time; concurrency is summarized by hour in the server's local time, observed only up to now. All
@@ -368,7 +369,7 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 			FROM usage_records u JOIN agents a ON a.id = u.agent_id
 				LEFT JOIN runs r ON r.id = u.run_id
 				LEFT JOIN task_turns t ON t.id = u.task_turn_id
-			WHERE `+statsScope+` AND u.at >= $3 AND u.at < $4)
+			WHERE `+statsUsageScope+` AND u.at >= $3 AND u.at < $4)
 		SELECT bucket, origin, provider, model, agent_id,
 			coalesce(sum(input), 0), coalesce(sum(output), 0), coalesce(sum(cache_read), 0), coalesce(sum(cache_write), 0), coalesce(sum(total), 0),
 			coalesce(sum(calls) FILTER (WHERE kind = 'assistant'), 0), coalesce(sum(call_context) FILTER (WHERE kind = 'assistant'), 0),
@@ -394,18 +395,28 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 				out.Tokens.Series[bucket] += c.Total
 				out.ByOrigin.Series[bucket].add(origin, c.Total)
 				out.ByOrigin.Totals.add(origin, c.Total)
-				bucketCtx[bucket][0] += calls
-				bucketCtx[bucket][1] += ctxSum
 			}
 			k := modelKey{hasProvider: provider != nil, hasModel: model != nil}
 			if provider != nil {
 				k.provider = *provider
-				ran(agent, agentruntime.ForProvider(*provider).Capabilities.ReportsAutoCompaction)
 			}
 			if model != nil {
 				k.model = *model
 			}
 			byModel[k] += c.Total
+			t := &out.Tokens.Totals
+			t.Input, t.Output, t.CacheRead, t.CacheWrite, t.Total = t.Input+c.Input, t.Output+c.Output, t.CacheRead+c.CacheRead, t.CacheWrite+c.CacheWrite, t.Total+c.Total
+
+			if _, live := agents[agent]; !live {
+				return nil
+			}
+			if inRange(bucket) {
+				bucketCtx[bucket][0] += calls
+				bucketCtx[bucket][1] += ctxSum
+			}
+			if provider != nil {
+				ran(agent, agentruntime.ForProvider(*provider).Capabilities.ReportsAutoCompaction)
+			}
 			u := usage[agent]
 			if u == nil {
 				u = &agentUsage{}
@@ -418,8 +429,6 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 			u.ctx += ctxSum
 			u.replies += replies
 			u.wakeTokens += wakeTokens
-			t := &out.Tokens.Totals
-			t.Input, t.Output, t.CacheRead, t.CacheWrite, t.Total = t.Input+c.Input, t.Output+c.Output, t.CacheRead+c.CacheRead, t.CacheWrite+c.CacheWrite, t.Total+c.Total
 			totalCalls += calls
 			totalCtx += ctxSum
 			return nil

@@ -101,7 +101,7 @@ func near(got *float64, want float64) bool { return got != nil && math.Abs(*got-
 
 // The stats report attributes tokens to what triggered each run, takes wait
 // percentiles over console runs (queue time included), and lists pending
-// questions regardless of the window; deleted agents never count.
+// questions regardless of the window. Deleted Agents contribute only to token statistics.
 func TestStatsAttributionWaitAndPendingQuestions(t *testing.T) {
 	s := sqlitetest.NewStore(t)
 	ctx := context.Background()
@@ -146,7 +146,7 @@ func TestStatsAttributionWaitAndPendingQuestions(t *testing.T) {
 	t1 := e.turn(task, runtime, "task_node", "completed", 6*h, 100*sec, nil, nil)
 	t2 := e.turn(task, runtime, "console_node", "interrupted", 26*h, 10*sec, strp("user_stopped"), nil)
 	t3 := e.turn(task, runtime, "sleep_wake", "completed", 27*h, 10*sec, nil, &sleep)
-	// The deleted agent and out-of-window rows never count.
+	// Keep the deleted Agent's usage but exclude out-of-window rows.
 	gone := e.run(D, "console", "completed", 1*h, 1*sec, 2*sec, nil, nil, nil, nil)
 	e.usage(D, 1*h, "assistant", &gone, nil, nil, 99999, 0, 0, 0)
 	e.usage(A, -1*h, "assistant", nil, nil, nil, 77777, 0, 0, 0)
@@ -203,16 +203,16 @@ func TestStatsAttributionWaitAndPendingQuestions(t *testing.T) {
 
 	// Tokens and attribution.
 	o := got.ByOrigin.Totals
-	if o != (store.StatsOriginTokens{Console: 2080, InboxReminder: 20, SleepWake: 740, Task: 220, Other: 300}) || got.Tokens.Totals.Total != 3360 {
+	if o != (store.StatsOriginTokens{Console: 2080, InboxReminder: 20, SleepWake: 740, Task: 220, Other: 300 + 99999}) || got.Tokens.Totals.Total != 3360+99999 {
 		t.Fatalf("byOrigin: %+v total %d", o, got.Tokens.Totals.Total)
 	}
-	if s0, s1 := got.ByOrigin.Series[0], got.ByOrigin.Series[1]; s0.Console != 2050 || s0.SleepWake != 700 || s0.Task != 220 || s0.Other != 300 || s1.Console != 30 || s1.SleepWake != 40 {
+	if s0, s1 := got.ByOrigin.Series[0], got.ByOrigin.Series[1]; s0.Console != 2050 || s0.SleepWake != 700 || s0.Task != 220 || s0.Other != 300+99999 || s1.Console != 30 || s1.SleepWake != 40 {
 		t.Fatalf("byOrigin series: %+v", got.ByOrigin.Series)
 	}
-	if got.Tokens.Series[0]+got.Tokens.Series[1] != 3360 || !near(got.ByOrigin.UnrequestedShare, 740.0/3360) {
+	if got.Tokens.Series[0]+got.Tokens.Series[1] != 3360+99999 || !near(got.ByOrigin.UnrequestedShare, 740.0/(3360+99999)) {
 		t.Fatalf("token series/share: %v %v", got.Tokens.Series, got.ByOrigin.UnrequestedShare)
 	}
-	if !near(got.Tokens.CacheHitRate, 1400.0/(1400+1480)) || len(got.Tokens.ByModel) != 1 || got.Tokens.ByModel[0].Total != 3360 {
+	if !near(got.Tokens.CacheHitRate, 1400.0/(1400+1480+99999)) || len(got.Tokens.ByModel) != 1 || got.Tokens.ByModel[0].Total != 3360+99999 {
 		t.Fatalf("cache/byModel: %v %+v", got.Tokens.CacheHitRate, got.Tokens.ByModel)
 	}
 
