@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { useFilePanel } from '@/features/file-panel/panel-context'
+import { useFilePanel, type DrawingSlot } from '@/features/file-panel/panel-context'
 import { DrawingView } from './DrawingView'
 import { focusDrawing } from './focus'
 
@@ -14,14 +14,19 @@ export function DrawingHosts() {
   const panel = useFilePanel()
   // While the panel changes from one drawing to another it still has the place of the former for a moment.
   const slot = panel?.activeTab?.kind === 'drawing' && panel.activeTab.drawingId === panel.drawingSlot?.drawingId ? panel.drawingSlot : null
-  const [recent, setRecent] = useState<readonly string[]>([])
-  if (slot && recent[0] !== slot.drawingId) setRecent([slot.drawingId, ...recent.filter((id) => id !== slot.drawingId)])
-  const kept = recent.filter((id) => panel?.openDrawings.has(id)).slice(0, KEPT)
-  // In a steady order: React would move them otherwise.
-  return [...kept].sort().map((id) => <DrawingHost key={id} drawingId={id} slot={slot?.drawingId === id ? slot.element : null} focusRequest={panel?.focusRequest ?? 0} />)
+  return panel && <KeptDrawings slot={slot} open={panel.openDrawings} focusRequest={panel.focusRequest} />
 }
 
-function DrawingHost({ drawingId, slot, focusRequest }: { drawingId: string; slot: HTMLElement | null; focusRequest: number }) {
+export function KeptDrawings({ slot, open, focusRequest, back }: { slot: DrawingSlot | null; open: ReadonlySet<string>; focusRequest?: number; back?: ReactNode }) {
+  const [recent, setRecent] = useState<readonly string[]>([])
+  const kept = recent.filter((id) => open.has(id))
+  if (slot && open.has(slot.drawingId) && kept[0] !== slot.drawingId) setRecent([slot.drawingId, ...kept.filter((id) => id !== slot.drawingId)].slice(0, KEPT))
+  else if (kept.length !== recent.length) setRecent(kept)
+  // In a steady order: React would move them otherwise.
+  return kept.sort().map((id) => <DrawingHost key={id} drawingId={id} slot={slot?.drawingId === id ? slot.element : null} focusRequest={focusRequest} back={back} />)
+}
+
+function DrawingHost({ drawingId, slot, focusRequest, back }: { drawingId: string; slot: HTMLElement | null; focusRequest?: number; back?: ReactNode }) {
   const [{ host, parking }] = useState(() => {
     const host = document.createElement('div')
     host.className = 'h-full w-full'
@@ -54,8 +59,11 @@ function DrawingHost({ drawingId, slot, focusRequest }: { drawingId: string; slo
   // The panel took the focus because the drawing was opened: one that was kept goes on with its keys at once. One that is new does so when
   // its editor is there (DrawingEditor).
   useEffect(() => {
-    if (slot && document.activeElement === slot.closest('[data-file-panel]')) focusDrawing(host)
+    if (!slot) return
+    // On a fast double click the tab name can already have focus by the time the route changes.
+    if (focusRequest === undefined && !document.activeElement?.closest('[role="tablist"] input')) slot.focus({ preventScroll: true })
+    if (document.activeElement === slot || document.activeElement === slot.closest('[data-file-panel]')) focusDrawing(host)
   }, [slot, host, focusRequest])
 
-  return createPortal(<DrawingView drawingId={drawingId} shown={slot !== null} />, host)
+  return createPortal(<DrawingView drawingId={drawingId} shown={slot !== null} back={back} />, host)
 }

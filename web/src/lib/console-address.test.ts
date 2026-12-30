@@ -18,11 +18,13 @@ describe('Addresses of the console', () => {
     const all = [...new Set(addresses(routes))]
     expect(all).toContain('/p/x1/agents/x1/chat')
     expect(all).toContain('/settings')
+    expect(all).toContain('/drawings')
+    expect(all).toContain('/drawings/x1')
     expect(all.filter((address) => !isConsoleAddress(address))).toEqual([])
     expect(all.filter((address) => !matchRoutes(routes, address))).toEqual([])
   })
 
-  it.each(['/', '/?project=loop-now', '/p/loop-now/tasks/1#run-2', '/p/%E9%A1%B9%E7%9B%AE', '/settings/', '/agents/1/chat?x=1'])('%s is one', (address) => {
+  it.each(['/', '/drawings?project=x1', '/?project=loop-now', '/p/loop-now/tasks/1#run-2', '/p/%E9%A1%B9%E7%9B%AE', '/settings/', '/agents/1/chat?x=1'])('%s is one', (address) => {
     expect(isConsoleAddress(address)).toBe(true)
   })
 
