@@ -272,7 +272,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       title: 'Open source, all of it.',
       lead: "The code is on GitHub. If it's useful to you, a star is the best support.",
       rows: [
-        { name: 'License', body: 'Apache 2.0. Read it, change it, use it in your own projects.' },
+        { name: 'License', body: 'MIT-0 (MIT No Attribution). Read it, change it, use it in your own projects.' },
         { name: 'Where it runs', body: 'Your computer. Conversations, files and logins stay there, and no keys go to anyone.' },
         {
           name: 'Plugins',
@@ -306,7 +306,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       contributing: 'Contributing',
       other: '中文',
       privacy: 'Privacy',
-      license: 'Apache 2.0 · Loop Now contributors'
+      license: 'MIT-0 · Loop Now contributors'
     }
   },
   zh: {
@@ -456,7 +456,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       title: '全部开源',
       lead: '代码都在 GitHub 上。觉得有用，点一颗星就是最大的支持。',
       rows: [
-        { name: '许可', body: 'Apache 2.0。随便看、随便改、随便用在自己的项目里。' },
+        { name: '许可', body: 'MIT-0（免署名 MIT）。随便看、随便改、随便用在自己的项目里。' },
         { name: '跑在哪', body: '你自己的电脑。对话、文件、登录都留在本机，不用把钥匙交给别人。' },
         { name: '插件', body: '事件、审批、账号、通知都能接，打成一个有版本的包。规范公开，自己写一个也不难。' },
         { name: '怎么做的', body: '就是用 Loop Now 做的。欢迎提问题、提 PR、写插件。' }
@@ -487,7 +487,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       contributing: '参与贡献',
       other: 'English',
       privacy: '隐私说明',
-      license: 'Apache 2.0 · Loop Now contributors'
+      license: 'MIT-0 · Loop Now contributors'
     }
   }
 }

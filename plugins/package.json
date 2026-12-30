@@ -1,6 +1,7 @@
 {
   "name": "@loop-now/plugins-workspace",
   "private": true,
+  "license": "MIT-0",
   "type": "module",
   "engines": { "node": ">=24.21.0" },
   "workspaces": ["sdk", "host"],

@@ -2,7 +2,7 @@
   "name": "@loop-now/plugin-sdk",
   "version": "0.1.0",
   "description": "Types and runtime library for the platform side of Loop Now plugins: PluginAPI, the event catalog, outgoing delivery and signing, and plugin folder validation",
-  "license": "Apache-2.0",
+  "license": "MIT-0",
   "type": "module",
   "engines": { "node": ">=24" },
   "keywords": ["loop-now", "loop-now-plugin", "plugin-sdk"],

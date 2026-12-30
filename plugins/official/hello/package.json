@@ -5,7 +5,7 @@
     "en-US": "Minimal example: at the end of each turn the platform side writes a log line that starts with a greeting you can configure",
     "zh-CN": "最小示例：平台侧在每轮结束时写一行日志，开头是可以配置的问候语"
   },
-  "license": "Apache-2.0",
+  "license": "MIT-0",
   "type": "module",
   "keywords": ["loop-now-plugin"],
   "peerDependencies": {

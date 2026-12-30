@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Loop Now mobile app (Android and iOS, Expo / React Native)",
-  "license": "Apache-2.0",
+  "license": "MIT-0",
   "main": "index.ts",
   "engines": {
     "node": ">=24"

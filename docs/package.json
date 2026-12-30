@@ -1,6 +1,7 @@
 {
   "name": "loop-now-docs",
   "private": true,
+  "license": "MIT-0",
   "type": "module",
   "engines": {
     "node": ">=24.21.0"
