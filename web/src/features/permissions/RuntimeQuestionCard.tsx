@@ -1,3 +1,4 @@
+import { immediateQuestion } from './runtime-question'
 import { useImperativeHandle, useState, type ReactNode, type Ref } from 'react'
 import { CheckIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
@@ -17,11 +18,6 @@ type Answer = Schemas['RuntimeQuestionItemAnswer']
 const copy = t.permissions.question
 // check-english: zh (runtime labels can carry a Chinese recommendation)
 const prefix = /^\s*(?:\(Recommended\)|（推荐）)\s*/i
-
-export function immediateQuestion(request: Request) {
-  const items = request.question?.questions
-  return items?.length === 1 && !items[0].multiSelect ? items[0] : undefined
-}
 
 function outcome(request: Request) {
   const summary = request.questionAnswer?.answers.flatMap(({ id, selected, other }) => {
@@ -84,45 +80,50 @@ export function RuntimeQuestionFields({ request, answer, layout, children }: {
   const skip = <Button type="button" size="sm" variant="ghost" className={cn(askButtonClass, layout === 'dock' && 'min-h-10')} disabled={disabled} onClick={() => void answer.answer('reject')}>{copy.skip}</Button>
   return (
     <div className={cn('grid min-w-0 gap-3', waiting && 'mt-3 min-h-0 overflow-y-auto text-[13px]')}>
-      {request.question?.questions.map(item => {
-        const { id, options, allowOther, multiSelect } = item
-        const custom = allowOther && (!single || (layout !== 'box' && !waiting))
-        return (
-          <div key={id} className="grid min-w-0 gap-2">
-            {!(waiting && single) && <h3 className="font-semibold whitespace-pre-wrap [overflow-wrap:anywhere]">{item.question}{multiSelect && <span className="ml-2 text-xs font-medium text-ink-500">{copy.multi}</span>}</h3>}
-            {single && layout === 'box' && allowOther && <p className="text-xs text-ink-500">{options.length ? copy.hint : copy.writeBelow}</p>}
-            <div className="flex flex-wrap gap-2">
-              {options.map(({ id: key, label }, index) => {
-                const active = draft.get(id)?.selected?.includes(key) ?? false
-                return (
-                  <Button key={key} type="button" size="sm" variant={active ? 'default' : 'secondary'} disabled={disabled}
-                    aria-pressed={single ? undefined : active} onClick={() => choose(item, key)}
-                    className={cn(askButtonClass, !active && askChoiceClass, 'h-auto min-h-8 max-w-full flex-wrap border-0 px-3 py-1.5 text-left whitespace-normal', layout === 'dock' && 'min-h-10')}>
-                    {waiting && single && index < 9 && <kbd aria-hidden="true" className="font-sans text-xs opacity-70">{index + 1}</kbd>}
-                    {!single && <span aria-hidden="true" className={cn('size-3.5 border border-current', multiSelect ? 'rounded-sm' : 'rounded-full')}>{active && <CheckIcon className="size-3" strokeWidth={3} />}</span>}
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{label.replace(prefix, '')}</span>
-                    {prefix.test(label) && <span className="rounded-full bg-tint-yellow px-1.5 text-[11px] font-semibold text-ink">{copy.recommended}</span>}
-                  </Button>
-                )
-              })}
-              {single && skip}
-              {single && children}
-            </div>
-            {custom && (
-              <div className="flex gap-2">
-                <Input aria-label={item.question} placeholder={options.length ? copy.other : t.leftSide.ask.writeOnly} disabled={disabled} value={draft.get(id)?.other ?? ''}
-                  onChange={event => update({ id, ...(multiSelect && draft.get(id)), other: event.target.value })}
-                  onKeyDown={event => {
-                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-                    event.preventDefault()
-                    if (single && answers.length) submit(answers)
-                  }} />
-                {single && <Button type="button" size="sm" disabled={disabled || !answers.length} onClick={() => submit(answers)}>{copy.submit}</Button>}
+      <div className={cn('grid min-w-0 gap-3', !single && (layout === 'dock' || layout === 'box') && '-m-1 max-h-[calc(42dvh-88px)] overflow-y-auto p-1')}>
+        {request.question?.questions.map(item => {
+          const { id, options, allowOther, multiSelect } = item
+          const custom = allowOther && (!single || (layout !== 'box' && !waiting))
+          return (
+            <div key={id} className="grid min-w-0 gap-2">
+              {!(waiting && single) && <h3 className="font-semibold whitespace-pre-wrap [overflow-wrap:anywhere]">{item.question}{multiSelect && <span className="ml-2 text-xs font-medium text-ink-500">{copy.multi}</span>}</h3>}
+              {single && layout === 'box' && allowOther && <p className="text-xs text-ink-500">{options.length ? copy.hint : copy.writeBelow}</p>}
+              <div className="flex flex-wrap gap-2">
+                {options.map(({ id: key, label }, index) => {
+                  const name = label.replace(prefix, '')
+                  const recommended = prefix.test(label)
+                  const active = draft.get(id)?.selected?.includes(key) ?? false
+                  return (
+                    <Button key={key} type="button" size="sm" variant={active ? 'default' : 'secondary'} disabled={disabled}
+                      aria-label={recommended ? `${name} ${copy.recommended}` : undefined}
+                      aria-pressed={single ? undefined : active} onClick={() => choose(item, key)}
+                      className={cn(askButtonClass, !active && askChoiceClass, 'h-auto min-h-8 max-w-full flex-wrap border-0 px-3 py-1.5 text-left whitespace-normal', layout === 'dock' && 'min-h-10')}>
+                      {waiting && single && index < 9 && <kbd aria-hidden="true" className="font-sans text-xs opacity-70">{index + 1}</kbd>}
+                      {!single && <span aria-hidden="true" className={cn('size-3.5 border border-current', multiSelect ? 'rounded-sm' : 'rounded-full')}>{active && <CheckIcon className="size-3" strokeWidth={3} />}</span>}
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+                      {recommended && <span className="rounded-full bg-tint-yellow px-1.5 text-[11px] font-semibold text-ink">{copy.recommended}</span>}
+                    </Button>
+                  )
+                })}
+                {single && skip}
+                {single && children}
               </div>
-            )}
-          </div>
-        )
-      })}
+              {custom && (
+                <div className="flex gap-2">
+                  <Input aria-label={item.question} placeholder={options.length ? copy.other : t.leftSide.ask.writeOnly} disabled={disabled} value={draft.get(id)?.other ?? ''}
+                    onChange={event => update({ id, ...(multiSelect && draft.get(id)), other: event.target.value })}
+                    onKeyDown={event => {
+                      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                      event.preventDefault()
+                      if (single && answers.length) submit(answers)
+                    }} />
+                  {single && <Button type="button" size="sm" disabled={disabled || !answers.length} onClick={() => submit(answers)}>{copy.submit}</Button>}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
       {!single && <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" className={askButtonClass} disabled={disabled || !answers.length} onClick={() => submit(answers)}>{copy.submit}</Button>
         {skip}

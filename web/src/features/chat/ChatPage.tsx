@@ -438,7 +438,7 @@ export function ChatPage() {
           ask={approvalAsk ?? questionAsk}
           notice={
             <>
-              {phone && permissionRequests.length > 0 && (approvalAsk ? <div data-approval-dock className="min-h-0">{approvalAsk.node}</div> : <ApprovalDock requests={permissionRequests} agentName={agent.name} />)}
+              {phone && permissionRequests.length > 0 && <ApprovalDock requests={permissionRequests} agentName={agent.name}>{approvalAsk?.node}</ApprovalDock>}
               {restartNotice}
               {/* The phone's input box has no runner menus to show the new speed, so the line names it. */}
               {phone && fast.saved && fast.speed && (

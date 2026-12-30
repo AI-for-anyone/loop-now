@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, expect, it } from 'vitest'
 import { Composer } from './Composer'
+import { useApprovalAsk } from './waiting-ask'
 import { resetChatDraftsForTest } from './draft-store'
-import { apiUrl, makeMessage, makeRun } from '@/test/api'
+import { apiUrl, makeMessage, makePermissionRequest, makeRun } from '@/test/api'
 import { renderWithQuery } from '@/test/render'
 import { server } from '@/test/server'
 import type { Schemas } from '@/api/client'
@@ -167,4 +168,39 @@ it('preserves pending images per Agent across unmount and remount, and clears th
 
   renderWithQuery(<Composer agentId={agentId} agentName="dev-helper" busy={false} disabled={false} maxMessageBytes={4096} imageLimits={limits} onSent={() => {}} />)
   expect(screen.queryByRole('list', { name: 'Images to send' })).toBeNull()
+})
+
+function AskedComposer() {
+  const ask = useApprovalAsk([makePermissionRequest({
+    id: 'ask', kind: 'question', question: { questions: [{ id: 'color', question: 'Which color?', multiSelect: false, allowOther: true, options: [{ id: 'b', label: '(Recommended) Blue' }] }] },
+  })], 'helper')
+  return <Composer agentId={agentId} agentName="helper" maxMessageBytes={4096} busy disabled={false} imageLimits={limits} ask={ask} onSent={() => {}} />
+}
+
+it.each(['image', 'command', 'text', 'option'])('handles a pending runtime question before sending %s', async mode => {
+  uploadFixture()
+  const events: unknown[] = []
+  server.use(
+    http.post(apiUrl('/permission-requests/ask/answer'), async ({ request }) => {
+      events.push(await request.json())
+      return HttpResponse.json(makePermissionRequest({ state: 'approved' }))
+    }),
+    http.post(apiUrl(`/agents/${agentId}/messages`), async ({ request }) => {
+      const body = await request.json() as Schemas['SendMessageInput']
+      events.push([body.text, body.imageIds?.length])
+      return accepted(body)
+    }),
+  )
+  renderWithQuery(<AskedComposer />)
+  if (mode === 'option') {
+    await userEvent.click(screen.getByRole('button', { name: 'Blue Recommended' }))
+    await waitFor(() => expect(events).toEqual([{ decision: 'approve', answers: [{ id: 'color', selected: ['b'] }] }]))
+    return
+  }
+  if (mode === 'image') await userEvent.upload(screen.getByLabelText('Choose an image file'), file('note.png'))
+  const text = mode === 'command' ? '/custom' : 'Green'
+  await userEvent.type(screen.getByRole('textbox'), text + '{Enter}')
+  await waitFor(() => expect(events).toEqual(mode === 'text'
+    ? [{ decision: 'approve', answers: [{ id: 'color', other: text }] }]
+    : [{ decision: 'reject' }, [text, mode === 'image' ? 1 : undefined]]))
 })

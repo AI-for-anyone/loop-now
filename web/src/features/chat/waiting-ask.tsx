@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { answerPermissionRequest } from '@/api/permissions'
-import { immediateQuestion, RuntimeQuestionCard } from '@/features/permissions/RuntimeQuestionCard'
+import { immediateQuestion } from '@/features/permissions/runtime-question'
+import { RuntimeQuestionCard } from '@/features/permissions/RuntimeQuestionCard'
 import { ApiError, type Schemas } from '@/api/client'
 import { QuestionBoxAsk } from '@/features/console-inbox/QuestionAsk'
 import { ApprovalBoxAsk } from '@/features/permissions/ApprovalAsk'
