@@ -1778,3 +1778,66 @@ func TestProgressDrawingMigration(t *testing.T) {
 		t.Errorf("rolled back, the platform's change is by %q %v, want file", by, err)
 	}
 }
+
+// Migration 40 must keep the existing action history and the link to the original Inbox question.
+func TestRuntimeQuestionMigration(t *testing.T) {
+	ctx := t.Context()
+	log := slog.New(slog.DiscardHandler)
+	d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := schema.MigrateTo(ctx, d, log, 39); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(d)
+	defaults, err := st.EnsureDefaults(ctx, "o", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.CreateAgent(ctx, store.ProjectScope(defaults.Project.ID), "asker", "anthropic", "m", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, run, err := st.InsertMessageAndRun(ctx, store.NewRun{AgentID: a.ID, RunID: uuid.Must(uuid.NewV7()), Text: "Check", Start: true, InstanceID: uuid.Must(uuid.NewV7())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, manage, browser := uuid.New(), uuid.New(), uuid.New()
+	if _, err = d.Exec(ctx, `INSERT INTO inbox_messages(id,thread_id,from_kind,from_agent_id,to_kind,text,created_at)
+		VALUES ($1,$1,'agent',$2,'console','Open page?',now())`, message, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.Exec(ctx, `INSERT INTO permission_requests(id,agent_id,run_id,runtime,kind,title,manage,state,answered_at,answered_via)
+		VALUES ($1,$2,$3,'codex','manage','Create','{"action":"create"}','approved',now(),'full_mode')`, manage, a.ID, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.Exec(ctx, `INSERT INTO permission_requests(id,agent_id,run_id,runtime,kind,title,browser,question_message_id)
+		VALUES ($1,$2,$3,'codex','tool','Open','{"site":"example.org"}',$4)`, browser, a.ID, run.ID, message); err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.MigrateTo(ctx, d, log, 40); err != nil {
+		t.Fatal(err)
+	}
+	m, err := st.GetPermissionRequest(ctx, manage)
+	if err != nil || m.Manage == nil || m.Manage.Action != "create" || m.AnsweredVia == nil || *m.AnsweredVia != "full_mode" || m.Question != nil {
+		t.Fatalf("manage: %+v %v", m, err)
+	}
+	b, err := st.GetPermissionRequest(ctx, browser)
+	if err != nil || b.Browser == nil || b.Browser.Site != "example.org" || b.QuestionID == nil || *b.QuestionID != message || b.Question != nil {
+		t.Fatalf("browser: %+v %v", b, err)
+	}
+	for _, set := range []string{"kind='question'", "question='{}'", "question_answer='{}'", "kind='question',question='invalid'"} {
+		if _, err := d.Exec(ctx, "UPDATE permission_requests SET "+set+" WHERE id=$1", browser); err == nil {
+			t.Fatalf("allowed %s", set)
+		}
+	}
+	if err := schema.MigrateDownTo(ctx, d, log, 39); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := d.QueryRow(ctx, `SELECT count(*) FROM permission_requests WHERE run_id=$1`, run.ID).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("after rollback: %d %v", count, err)
+	}
+}
