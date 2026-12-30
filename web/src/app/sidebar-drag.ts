@@ -1,3 +1,4 @@
+import { swallowClickOfRelease, swallowNextClick } from '@/lib/drag-click'
 import { useCallback, useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 
 // Dragging rows of the sidebar up and down to reorder them, with plain pointer events: a list is an element whose direct children marked
@@ -30,36 +31,6 @@ export function gapAt(rows: readonly { top: number; bottom: number }[], y: numbe
   let gap = 0
   for (const row of rows) if ((row.top + row.bottom) / 2 < y) gap++
   return gap
-}
-
-function swallowNextClick() {
-  const swallow = (event: MouseEvent) => {
-    event.preventDefault()
-    event.stopPropagation()
-  }
-  window.addEventListener('click', swallow, { capture: true, once: true })
-  // The click of this release, if any, is dispatched before timers run.
-  window.setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0)
-}
-
-function swallowClickOfRelease(pointerId: number) {
-  const done = () => {
-    window.removeEventListener('pointerup', onUp, true)
-    window.removeEventListener('pointercancel', onCancel, true)
-    window.removeEventListener('pointerdown', done, true)
-  }
-  const onUp = (up: PointerEvent) => {
-    if (up.pointerId !== pointerId) return
-    done()
-    swallowNextClick()
-  }
-  const onCancel = (cancel: PointerEvent) => {
-    if (cancel.pointerId === pointerId) done()
-  }
-  window.addEventListener('pointerup', onUp, true)
-  window.addEventListener('pointercancel', onCancel, true)
-  // A new press means the release was missed (let go outside the window): its click is wanted.
-  window.addEventListener('pointerdown', done, true)
 }
 
 export function useSidebarDrag(scrollRef: RefObject<HTMLElement | null>, onDrop: (list: string, from: number, to: number) => void) {

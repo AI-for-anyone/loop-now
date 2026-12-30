@@ -1,3 +1,4 @@
+import { moveItem } from '@/lib/tab-drag'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { OpenFileContext } from './open-file'
 import {
@@ -153,6 +154,14 @@ export function FilePanelProvider({
     }
   }, [pageKey, show, putAway, giveFocusBack])
 
+  const moveTab = useCallback(
+    (from: number, to: number) => {
+      const page = latest.current[pageKey]
+      if (page) update({ ...latest.current, [pageKey]: { ...page, tabs: moveItem(page.tabs, from, to) } })
+    },
+    [pageKey, update],
+  )
+
   const selectTab = useCallback(
     (id: string) => {
       const page = latest.current[pageKey]
@@ -252,6 +261,7 @@ export function FilePanelProvider({
       dropDrawing,
       openDrawings,
       openPage,
+      moveTab,
       selectTab,
       closeTab,
       closePanel,
@@ -268,7 +278,7 @@ export function FilePanelProvider({
       drawingSlot,
       setDrawingSlot,
     }),
-    [current.tabs, current.hidden, current.expanded, activeTab, agentPages, offers, focusRequest, openFile, openDrawing, dropDrawing, openDrawings, openPage, selectTab, closeTab, closePanel, togglePanel, putAway, setMode, setAddress, setDirty, isDirty, toggleExpanded, offerPages, pageSlot, drawingSlot],
+    [current.tabs, current.hidden, current.expanded, activeTab, agentPages, offers, focusRequest, openFile, openDrawing, dropDrawing, openDrawings, openPage, moveTab, selectTab, closeTab, closePanel, togglePanel, putAway, setMode, setAddress, setDirty, isDirty, toggleExpanded, offerPages, pageSlot, drawingSlot],
   )
 
   return (

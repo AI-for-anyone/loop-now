@@ -118,6 +118,35 @@ describe('FilePanel', () => {
     expect(within(panel).getByTestId('mock-file-body')).toHaveAttribute('data-mode', 'preview')
   })
 
+  it('reorders panel tabs without selecting the dragged file', async () => {
+    renderPanel()
+    await act(async () => {
+      for (const name of ['Open MD', 'Open HTML', 'Open CSV']) fireEvent.click(screen.getByRole('button', { name }))
+    })
+    const tabs = () => screen.getAllByRole('tab')
+    const original = tabs()
+    const strip = original[0]!.parentElement!.parentElement!
+    strip.getBoundingClientRect = () => new DOMRect(0, 0, 300, 32)
+    original.forEach((button, index) => {
+      expect(button.parentElement).toHaveClass('window-no-drag')
+      button.parentElement!.getBoundingClientRect = () => new DOMRect(index * 100, 0, 100, 32)
+    })
+    for (const cancel of [true, false]) {
+      const pointer = { pointerType: 'mouse', pointerId: 2, button: 0 }
+      fireEvent.pointerDown(original[1]!, { ...pointer, clientX: 150 })
+      fireEvent.pointerMove(window, { ...pointer, clientX: 40 })
+      if (cancel) fireEvent.keyDown(window, { key: 'Escape' })
+      fireEvent.pointerUp(window, { ...pointer, clientX: 40 })
+      fireEvent.click(original[1]!)
+      expect(tabs()).toEqual(cancel ? original : [original[1], original[0], original[2]])
+      expect(original[2]).toHaveAttribute('aria-selected', 'true')
+    }
+    original[1]!.focus()
+    fireEvent.keyDown(original[1]!, { key: 'ArrowRight', altKey: true })
+    expect(tabs()).toEqual(original)
+    expect(original[1]).toHaveFocus()
+  })
+
   it('deduplicates tabs by rawURL, supports arrow-key tab navigation, and closes the middle tab cleanly', async () => {
     renderPanel()
     await act(async () => {
