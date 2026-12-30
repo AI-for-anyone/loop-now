@@ -16,6 +16,8 @@ it('knows a project’s drawing by the address of its file', () => {
 it('knows a drawing by the address of its own page', () => {
   const plan = makeDrawing({ name: 'Plan' })
   for (const more of ['', '/', '?x=1', '#a']) expect(drawingIdAt([plan], `/drawings/${plan.id}${more}`)).toBe(plan.id)
+  expect(drawingIdAt([plan], '/drawings')).toBeNull()
+  expect(drawingIdAt([plan], '/drawings?project=x1')).toBeNull()
   expect(drawingIdAt([plan], '/drawings/another')).toBeNull()
   expect(drawingIdAt([plan], `/tmp/drawings/${plan.id}`)).toBeNull()
   expect(drawingIdAt(undefined, `/drawings/${plan.id}`)).toBeNull()
