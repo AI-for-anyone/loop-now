@@ -187,6 +187,81 @@ func TestStopCancelsPendingRequest(t *testing.T) {
 	p.expect(404, "POST", "/permission-requests/"+uuid.NewString()+"/answer", map[string]any{"decision": "approve"})
 }
 
+func TestInboxPendingOnlyCountsOpenPermissionRequests(t *testing.T) {
+	for _, action := range []string{"cancel", "answer"} {
+		t.Run(action, func(t *testing.T) {
+			e, _, d := taskEnv(t)
+			ctx := t.Context()
+			node := d.Nodes[0]
+			turn := e.stepTurn(d, node)
+			_, run, err := e.st.InsertMessageAndRun(ctx, store.NewRun{AgentID: node.AgentID, RunID: uuid.New(), Text: "deploy", Start: true, InstanceID: uuid.New()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			svc := &permissions.Service{Store: e.st, Inbox: e.api.Inbox}
+			pending := func() apitypes.InboxPending {
+				t.Helper()
+				return decode[apitypes.InboxPending](t, e.expect(200, "GET", "/inbox/pending", nil))
+			}
+			empty := apitypes.FromPending(nil, nil)
+			requests := []store.PermissionRequest{
+				{RunID: &run.ID, Kind: executor.PermissionCommand, Title: "Run make"},
+				{TaskTurnID: &turn, TaskID: &d.Task.ID, NodeRunID: &node.ID, Kind: executor.PermissionQuestion, Title: "Which target?", Question: formRequest().Question},
+			}
+			for i := range requests {
+				r := &requests[i]
+				r.ID, r.AgentID, r.Runtime = uuid.New(), node.AgentID, "claude-code"
+				if _, err := e.st.CreatePermissionRequest(ctx, *r); err != nil {
+					t.Fatal(err)
+				}
+				from := store.AgentParty(node.AgentID)
+				if r.TaskTurnID != nil {
+					from.RuntimeID = node.RuntimeID
+				}
+				id, err := e.api.Inbox.AskPermission(ctx, from, r.ID, r.Title)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.QuestionID = &id
+			}
+			if p := pending(); len(p.Questions) != 2 || len(p.Unread) != 0 ||
+				len(p.ByAgent) != 1 || p.ByAgent[0].AgentID != node.AgentID || p.ByAgent[0].Questions != 1 ||
+				len(p.ByTask) != 1 || p.ByTask[0].TaskID != d.Task.ID || p.ByTask[0].Questions != 1 {
+				t.Fatalf("open requests: %+v", p)
+			}
+			for _, r := range requests {
+				wantState := "answered"
+				if action == "cancel" {
+					wantState = "expired"
+					if _, changed, err := e.st.CancelPermissionRequest(ctx, r.ID, "reply_stopped"); err != nil || !changed {
+						t.Fatalf("cancel: changed=%v, err=%v", changed, err)
+					}
+				} else {
+					// Approve the command and skip the runtime question from the chat.
+					approve := r.Kind == executor.PermissionCommand
+					if _, err := svc.Answer(ctx, r.ID, approve, "", executor.AnsweredThisComputer); err != nil {
+						t.Fatal(err)
+					}
+				}
+				m, err := e.st.GetInboxMessage(ctx, *r.QuestionID, 100)
+				if err != nil || m.Question == nil || m.Question.State != wantState || m.ReadAt == nil {
+					t.Errorf("ended request: question=%+v, readAt=%v, err=%v", m.Question, m.ReadAt, err)
+				}
+			}
+			if p := pending(); !reflect.DeepEqual(p, empty) {
+				t.Errorf("ended requests still pending: %+v", p)
+			}
+			// Older databases can have expired or answered requests with no read time.
+			if _, err := e.st.Pool.Exec(ctx, `UPDATE inbox_messages SET read_at = NULL WHERE id IN ($1, $2)`, *requests[0].QuestionID, *requests[1].QuestionID); err != nil {
+				t.Fatal(err)
+			}
+			if p := pending(); !reflect.DeepEqual(p, empty) {
+				t.Errorf("historical requests still pending: %+v", p)
+			}
+		})
+	}
+}
+
 // The default mode for new Agents is Full access until someone changes it.
 func TestPermissionSettings(t *testing.T) {
 	e := newEnv(t)

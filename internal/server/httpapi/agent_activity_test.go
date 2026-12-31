@@ -34,13 +34,15 @@ func (e *env) listedActivity(agent uuid.UUID, hdr ...string) apitypes.AgentActiv
 }
 
 // stepTurn is a turn at work of the task's node.
-func (e *env) stepTurn(d taskmodel.Detail, node taskmodel.NodeRun) {
+func (e *env) stepTurn(d taskmodel.Detail, node taskmodel.NodeRun) uuid.UUID {
 	e.t.Helper()
+	id := uuid.New()
 	if _, err := e.st.Pool.Exec(context.Background(), `INSERT INTO task_turns(id,task_id,runtime_id,node_run_id,user_message_id,assistant_message_id,status,origin,text,started_at,queue_seq)
 		VALUES($1,$2,$3,$4,$5,$6,'running','task_node','',clock_timestamp(),(SELECT coalesce(max(queue_seq),0)+1 FROM task_turns))`,
-		uuid.New(), d.Task.ID, node.RuntimeID, node.ID, uuid.New(), uuid.New()); err != nil {
+		id, d.Task.ID, node.RuntimeID, node.ID, uuid.New(), uuid.New()); err != nil {
 		e.t.Fatal(err)
 	}
+	return id
 }
 
 func text(s *string) string {

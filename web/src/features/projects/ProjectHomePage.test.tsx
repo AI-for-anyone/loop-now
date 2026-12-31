@@ -2,9 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
+import { consoleKeys } from '@/api/console-inbox'
 import { routes } from '@/app/routes'
 import { apiUrl, defaultProject, makeAgent, makeProject } from '@/test/api'
-import { agentParty, consoleParty, makeInboxMessage, pendingOf } from '@/test/inbox'
+import { agentParty, consoleParty, makeInboxMessage, pendingOf, summaryOf } from '@/test/inbox'
 import { makeUsageRow, usagePage } from '@/test/overview'
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
@@ -120,6 +121,45 @@ describe('Project home (/p/:projectName)', () => {
 
     await user.click(within(screen.getByRole('navigation', { name: 'loop-now sections' })).getByRole('link', { name: 'Overview' }))
     await waitFor(() => expect(router.state.location.pathname).toBe(projectUrl(proj.name)))
+  })
+
+  it('clears the count and Agent badge when an approval expires, even if an older server still counts it as unread', async () => {
+    const project = makeProject({ name: 'support' })
+    const agent = makeAgent({ name: 'manager', projectId: project.id })
+    const from = agentParty(agent)
+    const approval = makeInboxMessage({
+      from, to: consoleParty, text: 'Run make?',
+      question: { kind: 'permission', permissionRequestId: crypto.randomUUID(), options: [], expiresAt: '2099-01-01T00:00:00Z', state: 'open', answer: null },
+    })
+    let pending = pendingOf([approval], () => project.id)
+    server.use(
+      ...projectBackend({ projects: [defaultProject, project], agents: [agent] }).handlers,
+      http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pending)),
+    )
+    const { client } = renderRoutes(routes, projectUrl(project.name))
+    const summary = await screen.findByRole('region', { name: 'Project summary' })
+    const count = within(summary).getByText('Needs you').parentElement
+    const list = await screen.findByRole('list', { name: 'Project Agents' })
+    const row = within(list).getByRole('link', { name: /manager/ })
+    await waitFor(() => expect(count).toHaveTextContent('1'))
+    expect(row).toHaveTextContent('Needs reply')
+
+    approval.question = { ...approval.question!, state: 'expired' }
+    pending = {
+      questions: [], unread: [{ message: summaryOf(approval), projectId: project.id }],
+      byAgent: [{ agentId: agent.id, projectId: project.id, questions: 0, unread: 1 }], byTask: [],
+    }
+    await client.invalidateQueries({ queryKey: consoleKeys.pending })
+    await waitFor(() => expect(count).toHaveTextContent('0'))
+    expect(row).toHaveTextContent('Idle')
+    expect(row).not.toHaveTextContent('Needs reply')
+
+    const note = makeInboxMessage({ from, to: consoleParty, text: 'The build is ready' })
+    pending = pendingOf([approval, note], () => project.id)
+    await client.invalidateQueries({ queryKey: consoleKeys.pending })
+    await waitFor(() => expect(count).toHaveTextContent('1'))
+    expect(row).toHaveTextContent('Needs reply')
+    expect(row).toHaveTextContent(note.text)
   })
 
   it('shows an empty Agent state with a New Agent button when the project has no Agents', async () => {

@@ -255,13 +255,21 @@ describe('Needs you', () => {
       question: { kind: 'permission', permissionRequestId: crypto.randomUUID(), options: [], expiresAt: '2099-01-01T00:00:00Z', state: 'open', answer: null },
       task: { taskId, nodeRunId: nodeId, runtimeId: detail.nodes[1].runtimeId },
     })
+    const pending = pendingOf([approval], () => defaultProject.id)
+    // An older server can also list a stopped step's approval as unread.
+    const ended = makeInboxMessage({
+      from: agentParty(agent), to: consoleParty, task: approval.task, text: 'Write old.html',
+      question: { ...approval.question!, permissionRequestId: crypto.randomUUID(), state: 'expired' },
+    })
+    pending.unread.push({ message: summaryOf(ended), projectId: defaultProject.id })
     const { snapshot } = await renderOverview({
-      handlers: [http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pendingOf([approval], () => defaultProject.id))), http.get(apiUrl(`/tasks/${taskId}`), () => HttpResponse.json(detail))],
+      handlers: [http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pending)), http.get(apiUrl(`/tasks/${taskId}`), () => HttpResponse.json(detail))],
     })
     await snapshot([makeAgentOverview({ agentId: agent.id, name: agent.name })])
     const section = await screen.findByRole('region', { name: 'Needs you' })
     const row = await within(section).findByRole('link', { name: /Write index\.html/ })
     await waitFor(() => expect(row).toHaveAttribute('href', `/p/${encodeURIComponent(defaultProject.name)}/tasks/${taskId}?record=${nodeId}`))
+    expect(within(section).getAllByRole('listitem')).toHaveLength(1)
   })
 
   it('compact attention strip: “Needs you” sits above the KPI strip and caps default display to 3 items with an inline expand toggle', async () => {

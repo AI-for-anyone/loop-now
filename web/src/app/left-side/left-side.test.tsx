@@ -6,7 +6,7 @@ import type { Schemas } from '@/api/client'
 import { routes } from '@/app/routes'
 import { PHONE_OPEN_TASKS_KEY, SIDEBAR_EXPANDED_PROJECTS_KEY, SIDEBAR_FOLDED_TASKS_KEY } from '@/app/sidebar-tree-state'
 import { agentsUrl, apiUrl, defaultProject, errorBody, makeActivity, makeAgent, makeMessage, makeMessagePage, makePermissionRequest, makeProject, makeRun, makeStatus, makeTaskStep, projectsUrl, toListItem } from '@/test/api'
-import { agentParty, consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
+import { agentParty, consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage, pendingOf, summaryOf } from '@/test/inbox'
 import { FakeIntersectionObserver } from '@/test/intersection-observer'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
@@ -847,7 +847,9 @@ describe('A message to the person that asks nothing', () => {
 
   it('an approval whose reply was stopped waits for nobody and is not listed, though it is unread', async () => {
     const ended = note('Permission request (in a reply, command): Run npm publish', { question: { kind: 'permission', permissionRequestId: 'p1', options: [], expiresAt: '2099-01-01T00:00:00Z', state: 'expired', answer: null } })
-    setup({ messages: [ended, note('Stopped, as you said')] })
+    const pending = pendingOf([note('Stopped, as you said')], () => project.id)
+    pending.unread.push({ message: summaryOf(ended), projectId: project.id })
+    setup({ handlers: [http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pending))] })
     expect(within(await waitingList()).getAllByRole('button')).toHaveLength(1)
     expect(rowOf(ended)).toBeNull()
   })

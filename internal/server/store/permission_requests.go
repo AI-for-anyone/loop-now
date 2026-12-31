@@ -286,6 +286,9 @@ func endPermissionQuestionTx(ctx context.Context, tx *db.Tx, r PermissionRequest
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `UPDATE inbox_messages SET read_at = $2 WHERE id = $1 AND read_at IS NULL`, *r.QuestionID, tx.Now()); err != nil {
+		return err
+	}
 	return QueueQuestionEventTx(ctx, tx, *r.QuestionID, "expired")
 }
 

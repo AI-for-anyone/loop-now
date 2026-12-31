@@ -210,7 +210,7 @@ export function pendingOf(messages: Message[], projectOf: (message: Message) => 
   const toYou = messages.filter((m) => m.to.kind === 'console' && !m.cancelledAt)
   const item = (message: Message) => ({ message: summaryOf(message), projectId: projectOf(message) })
   const questions = toYou.filter((m) => m.question?.state === 'open').reverse()
-  const unread = toYou.filter((m) => m.question?.state !== 'open' && !m.readAt).reverse()
+  const unread = toYou.filter((m) => m.question?.state !== 'open' && m.question?.kind !== 'permission' && !m.readAt).reverse()
   const byAgent = new Map<string, Schemas['InboxPendingAgentCount']>(), byTask = new Map<string, Schemas['InboxPendingTaskCount']>()
   for (const [list, field] of [[questions, 'questions'], [unread, 'unread']] as const) {
     for (const m of list) {
