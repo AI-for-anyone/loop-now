@@ -40,7 +40,7 @@ export function PendingSection({ scope = {} }: { scope?: ScopeQuery }) {
     scope.projectId ? item.projectId === scope.projectId : scope.platform ? item.projectId === null && item.message.from.kind === 'agent' : true
   const items: Item[] = [
     ...pending.data.questions.filter(inScope).map((item) => ({ ...item, kind: 'question' as const })),
-    ...pending.data.unread.filter(inScope).map((item) => ({ ...item, kind: 'unread' as const })),
+    ...pending.data.unread.filter((item) => inScope(item) && item.message.question?.kind !== 'permission').map((item) => ({ ...item, kind: 'unread' as const })),
   ]
   if (items.length === 0) return null
   const visible = expanded ? items : items.slice(0, DEFAULT_VISIBLE)

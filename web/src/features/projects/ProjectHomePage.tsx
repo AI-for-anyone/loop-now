@@ -2,7 +2,7 @@ import { useMemo, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { ArrowRightIcon, FolderOpenIcon, PlusIcon } from 'lucide-react'
 import { reachability, type Schemas } from '@/api/client'
-import { pendingTotal, useInboxPending } from '@/api/console-inbox'
+import { useInboxPending } from '@/api/console-inbox'
 import { useProjectLocalDirectories } from '@/api/local-mode'
 import { useAgents, useUsage } from '@/api/queries'
 import { activeTaskCount, tasksPath, useProjectTaskCounts, useProjectTasks } from '@/api/tasks'
@@ -61,35 +61,20 @@ function ProjectHomeView({ project }: { project: Schemas['Project'] }) {
   const agentCount = agentsQuery.data ? agents.length : project.agentCount
   const localDirs = localDirsQuery.data?.directories ?? []
 
-  // Pending "needs you" items belonging to this project (both regular Agents and task instances).
-  const projectPendingQuestions = useMemo(
-    () => (pendingQuery.data?.questions ?? []).filter((item) => item.projectId === project.id),
-    [pendingQuery.data?.questions, project.id],
-  )
-  const projectPendingUnread = useMemo(
-    () => (pendingQuery.data?.unread ?? []).filter((item) => item.projectId === project.id),
-    [pendingQuery.data?.unread, project.id],
-  )
-  const needsYouCount = projectPendingQuestions.length + projectPendingUnread.length
-
-  const { pendingByAgent, pendingPreviewByAgent } = useMemo(() => {
-    const byAgent = new Map<string, number>()
-    for (const row of pendingQuery.data?.byAgent ?? []) {
-      if (row.projectId === project.id) {
-        const total = pendingTotal(row)
-        if (total > 0) byAgent.set(row.agentId, total)
-      }
-    }
+  // Use the same items for the count and the Agent badges. Older servers also counted ended approvals in byAgent.
+  const { needsYouCount, pendingByAgent } = useMemo(() => {
+    const questions = (pendingQuery.data?.questions ?? []).filter((item) => item.projectId === project.id)
+    const unread = (pendingQuery.data?.unread ?? []).filter((item) => item.projectId === project.id && item.message.question?.kind !== 'permission')
     const preview = new Map<string, string>()
-    for (const item of [...projectPendingQuestions, ...projectPendingUnread]) {
+    for (const item of [...questions, ...unread]) {
       if (item.message.task) continue
       const fromId = item.message.from.kind === 'agent' ? item.message.from.id : null
       if (fromId && !preview.has(fromId)) {
         preview.set(fromId, item.message.preview)
       }
     }
-    return { pendingByAgent: byAgent, pendingPreviewByAgent: preview }
-  }, [pendingQuery.data?.byAgent, project.id, projectPendingQuestions, projectPendingUnread])
+    return { needsYouCount: questions.length + unread.length, pendingByAgent: preview }
+  }, [pendingQuery.data, project.id])
 
   const activeTasks = useMemo(() => {
     const all = tasksQuery.data?.pages.flatMap((page) => page.tasks) ?? []
@@ -305,7 +290,7 @@ function ProjectHomeView({ project }: { project: Schemas['Project'] }) {
                         ? { label: copy.agentStates.sleeping, className: 'bg-surface-subtle text-ink-700' }
                         : { label: copy.agentStates.idle, className: 'bg-surface-subtle text-ink-700' }
                   const rightDetail = hasPending
-                    ? pendingPreviewByAgent.get(agent.id)
+                    ? pendingByAgent.get(agent.id)
                     : activeTask
                       ? copy.taskRef(activeTask.number, activeTask.step)
                       : sleeping
