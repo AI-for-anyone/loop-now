@@ -358,11 +358,13 @@ func (s *Store) ListConsoleConversation(ctx context.Context, agentID uuid.UUID, 
 }
 
 // ConsolePending returns the messages pending for the console, newest first: questions to the console that are still
-// open and not expired, and other unread messages. Both queries run in one read transaction (ReadTx) and see the same
+// open and not expired, and other unread messages. A permission request only counts as an open question, even if
+// its message was left unread by an older server. Both queries run in one read transaction (ReadTx) and see the same
 // snapshot. now() on a read connection is the time of each call, though, so a question that expires in the moment
 // between the two queries can appear in both lists.
 func (s *Store) ConsolePending(ctx context.Context, preview int) (questions, unread []InboxMessage, err error) {
 	open := `EXISTS (SELECT 1 FROM inbox_questions q WHERE q.message_id = m.id AND q.state = 'open' AND q.expires_at > now())`
+	permission := `EXISTS (SELECT 1 FROM permission_requests p WHERE p.question_message_id = m.id)`
 	list := func(tx *db.Tx, where string) ([]InboxMessage, error) {
 		rows, err := tx.Query(ctx, inboxSelect(preview)+` WHERE m.to_kind = 'console' AND `+where+` ORDER BY m.created_at DESC, m.id DESC`)
 		if err != nil {
@@ -374,7 +376,7 @@ func (s *Store) ConsolePending(ctx context.Context, preview int) (questions, unr
 		if questions, err = list(tx, open); err != nil {
 			return err
 		}
-		unread, err = list(tx, unreadCond("m")+` AND NOT `+open)
+		unread, err = list(tx, unreadCond("m")+` AND NOT `+open+` AND NOT `+permission)
 		return err
 	})
 	return questions, unread, err
